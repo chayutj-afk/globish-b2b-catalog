@@ -29,6 +29,10 @@
       "destination": "/sales.html"
     },
     {
+      "source": "/recon",
+      "destination": "/recon.html"
+    },
+    {
       "source": "/api/peak-webhook/:type",
       "destination": "/api/users?view=peak-hook&type=:type"
     }

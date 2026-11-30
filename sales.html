@@ -66,7 +66,7 @@ details.how{font-size:12.5px;color:var(--muted);margin-top:8px}details.how summa
       <div class="seg" id="pipe-by" role="group" aria-label="แยกตาม"><button type="button" data-v="month" class="on">แยกตามเดือน</button><button type="button" data-v="sales">ตามเซล</button><button type="button" data-v="seg">ตามกลุ่มลูกค้า</button></div></div>
     <div id="pipe-src"></div>
     <div id="pipe-fun"></div><div class="wrap" id="pipe-tab"></div>
-    <details id="pipe-list"><summary>รายการ QT</summary><div class="pctl" style="margin:4px 0 8px"><div class="seg" id="pipe-l" role="group" aria-label="กรองรายการ QT"><button type="button" data-v="all" class="on">ทั้งหมด</button><button type="button" data-v="open">ยังเปิดอยู่</button><button type="button" data-v="wait">ออก INV แล้ว รอเงิน</button><button type="button" data-v="lost">ไม่ได้ปิด</button><button type="button" data-v="stale">ยอมรับแล้ว ค้างนาน</button><button type="button" data-v="dup">QT ซ้ำ (ไม่นับ)</button></div></div><div class="wrap" id="pipe-rows"></div></details>
+    <details id="pipe-list"><summary>รายการ QT</summary><div id="ck-msg" role="status" aria-live="polite"></div><div class="pctl" style="margin:4px 0 8px"><div class="seg" id="pipe-l" role="group" aria-label="กรองรายการ QT"><button type="button" data-v="all" class="on">ทั้งหมด</button><button type="button" data-v="open">ยังเปิดอยู่</button><button type="button" data-v="wait">ออก INV แล้ว รอเงิน</button><button type="button" data-v="lost">ไม่ได้ปิด</button><button type="button" data-v="stale">ยอมรับแล้ว ค้างนาน</button><button type="button" data-v="dup">QT ซ้ำ (ไม่นับ)</button></div></div><div class="wrap" id="pipe-rows"></div></details>
   </div>
   <div class="card" id="im-card" hidden><h2>INV → เงินเข้า (ตามเดือนที่ออก INV)</h2>
     <p class="hint">INV ทุกใบที่ออกในเดือนนั้น ไม่ว่าจะมาจาก QT เดือนไหน แล้วดูว่าเก็บเงินได้แล้วเท่าไหร่ · ยอดก่อน VAT ไม่นับใบที่ยกเลิกหรือถูกแทน</p>
@@ -74,18 +74,7 @@ details.how{font-size:12.5px;color:var(--muted);margin-top:8px}details.how summa
     <div class="wrap" id="im-tab" style="margin-top:12px"></div>
   </div>
   <div class="card" id="pipe-none" hidden><div class="empty">ยังไม่มีข้อมูล QT</div></div>
-  <div class="card" id="ck-card" hidden><h2>ตรวจข้อมูล: รายงานของ PEAK เทียบกับหน้าตามหนี้</h2>
-    <p class="hint" id="ck-hint"></p><div id="ck-msg" role="status" aria-live="polite"></div><div id="ck-body"></div>
-  </div>
-  <div class="card" id="up-card" hidden><h2>ข้อมูลจาก PEAK</h2>
-    <p class="hint">ตาราง QT ใช้รายงานใบเสนอราคาและรายงานใบแจ้งหนี้ที่ export จาก PEAK เป็น Excel อัปโหลดใหม่ได้ทุกเมื่อเพื่อให้ตัวเลขเป็นปัจจุบัน ไม่ใช้โควตา PEAK API</p>
-    <div class="upinfo" id="up-info"></div>
-    <div id="up-box" hidden>
-      <div class="up"><label for="up-file" class="small">เลือกไฟล์รายงาน (.xlsx) เลือกหลายไฟล์พร้อมกันได้</label><input type="file" id="up-file" accept=".xlsx" multiple></div>
-      <div id="up-log" role="status" aria-live="polite"></div>
-      <details class="how"><summary>วิธี export จาก PEAK</summary><ol><li>PEAK › รายรับ › ใบเสนอราคา (หรือใบแจ้งหนี้) › พิมพ์รายงาน</li><li>เลือกช่วงวันที่ เช่น 01/01 ถึงวันนี้ ประเภท "แสดงข้อมูลพื้นฐาน" แล้วดาวน์โหลดเป็น Excel</li><li>อัปโหลดทั้งสองไฟล์ที่นี่ ระบบแยกชนิดรายงานให้เอง เอกสารเลขเดิมจะถูกแทนด้วยข้อมูลใหม่ ส่วนเอกสารช่วงอื่นที่เคยอัปโหลดไว้ยังอยู่</li></ol></details>
-    </div>
-  </div>
+  <div class="card" id="src-card" hidden><p class="small" id="src-line" style="margin:0"></p></div>
   <div class="empty" id="pipe-load">กำลังโหลด...</div>
 </main>
 </div></div>
@@ -207,87 +196,6 @@ function renderInv() {
     ${groups.length > 1 ? `<tr class="tot">${line(t, 'รวม', '')}</tr>` : ''}</table>
     <div class="pleg"><span><i class="pc-p"></i>เงินเข้าแล้ว</span><span><i class="pc-i"></i>รอเงินเข้า</span></div>${t.pk ? `<p class="small" style="margin-top:8px">INV ${fmt0(t.pk)} จาก ${fmt0(t.n)} ใบในช่วงนี้ไม่อยู่ในสมุดติดตามหนี้ จึงใช้ข้อมูลจากรายงาน PEAK: เงินเข้านับเฉพาะใบที่ PEAK ระบุว่า "รับชำระแล้ว" (จ่ายบางส่วนไม่ทราบ) ไม่มีชื่อเซล และกลุ่มลูกค้าเป็นการประมาณ</p>` : ''}` : '<p class="small">ไม่มี INV ในช่วงนี้</p>';
 }
-// ── PEAK reports (Excel) ────────────────────────────────────────────────────────────────────────────────────────────
-// An .xlsx is a zip of XML files. PEAK's report is one sheet of shared strings and numbers, so it is read here without
-// a library: unzip (DecompressionStream), then the two XML parts.
-async function unzip(buf) {
-  const u8 = new Uint8Array(buf), dv = new DataView(buf), td = new TextDecoder();
-  let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
-  if (e < 0) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์ Excel (.xlsx)');
-  const n = dv.getUint16(e + 10, true), files = new Map(); let p = dv.getUint32(e + 16, true);
-  for (let i = 0; i < n; i++) {
-    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), at = dv.getUint32(p + 42, true);
-    const name = td.decode(u8.subarray(p + 46, p + 46 + nl));
-    const start = at + 30 + dv.getUint16(at + 26, true) + dv.getUint16(at + 28, true);
-    files.set(name, { method, data: u8.subarray(start, start + size) });
-    p += 46 + nl + xl + cl;
-  }
-  return async (name) => {
-    const f = files.get(name); if (!f) return null;
-    if (f.method === 0) return td.decode(f.data);
-    if (f.method !== 8 || typeof DecompressionStream === 'undefined') throw new Error('เบราว์เซอร์นี้อ่านไฟล์ Excel ไม่ได้ ลองใช้ Chrome รุ่นใหม่');
-    return new Response(new Blob([f.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
-  };
-}
-async function readSheet(file) {
-  const get = await unzip(await file.arrayBuffer());
-  const xml = (t) => new DOMParser().parseFromString(t, 'application/xml');
-  const ssT = await get('xl/sharedStrings.xml'), shT = await get('xl/worksheets/sheet1.xml');
-  if (!shT) throw new Error('ไม่พบแผ่นงานในไฟล์');
-  const ss = ssT ? [...xml(ssT).getElementsByTagName('si')].map((si) => [...si.getElementsByTagName('t')].map((x) => x.textContent).join('')) : [];
-  const colOf = (ref) => { let c = 0; for (const ch of ref.replace(/\d+/g, '')) c = c * 26 + ch.charCodeAt(0) - 64; return c - 1; };
-  return [...xml(shT).getElementsByTagName('row')].map((r) => { const out = [];
-    for (const c of r.getElementsByTagName('c')) { const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
-      out[colOf(c.getAttribute('r'))] = t === 's' ? ss[Number(v && v.textContent)] ?? '' : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map((x) => x.textContent).join('') : v ? v.textContent : ''; }
-    return out; });
-}
-// PEAK's report → the rows the server stores. The report type is told from its column names.
-function reportRows(grid) {
-  const hi = grid.findIndex((r) => r && r.includes('เลขที่เอกสาร'));
-  if (hi < 0) throw new Error('ไม่พบหัวตาราง "เลขที่เอกสาร" ไฟล์นี้ไม่ใช่รายงานใบเสนอราคาหรือใบแจ้งหนี้ของ PEAK');
-  const h = grid[hi], ix = (n) => h.indexOf(n), kind = ix('วันที่ใช้ได้ถึง') >= 0 ? 'qt' : ix('วันที่ครบกำหนด') >= 0 ? 'inv' : '';
-  if (!kind) throw new Error('ไม่รู้จักชนิดรายงาน (ต้องเป็นรายงานใบเสนอราคา หรือรายงานใบแจ้งหนี้)');
-  const need = ['เลขที่เอกสาร', 'วันที่ออก', 'สถานะ', 'ชื่อลูกค้า', 'ไม่มี VAT', 'VAT 0%', 'VAT 7%', 'ทั้งหมด'].filter((n) => ix(n) < 0);
-  if (need.length) throw new Error('รายงานขาดคอลัมน์: ' + need.join(', '));
-  const g = (r, n) => { const i = ix(n); return i < 0 || r[i] === undefined ? '' : String(r[i]).trim(); };
-  const rows = grid.slice(hi + 1).filter((r) => r && g(r, 'เลขที่เอกสาร')).map((r) => ({ no: g(r, 'เลขที่เอกสาร'), issue: g(r, 'วันที่ออก'), until: g(r, kind === 'qt' ? 'วันที่ใช้ได้ถึง' : 'วันที่ครบกำหนด'),
-    ref: g(r, 'อ้างอิง'), sysRef: g(r, 'อ้างอิงจากระบบ'), status: g(r, 'สถานะ'), company: g(r, 'ชื่อลูกค้า'), taxId: g(r, 'เลขที่ 13 หลัก'), branch: g(r, 'สาขา'), product: g(r, 'ชื่อสินค้า/บริการ').slice(0, 120),
-    novat: g(r, 'ไม่มี VAT'), vat0: g(r, 'VAT 0%'), vat7: g(r, 'VAT 7%'), total: g(r, 'ทั้งหมด') }));
-  if (!rows.length) throw new Error('ไม่พบรายการเอกสารในรายงาน');
-  return { kind, rows };
-}
-// PEAK's invoice report against the AR book (accounting / admins): each group is a list to look into.
-function renderChecks() {
-  const c = D.checks;
-  $('ck-card').hidden = !c;
-  if (!c) return;
-  $('ck-hint').textContent = `เทียบ INV ที่ออกช่วง ${c.from} ถึง ${c.to} (ตรวจเฉพาะ INV ที่ออกตั้งแต่ปี 2026 ซึ่งสมุดติดตามหนี้เก็บครบ) · รายการด้านล่างคือจุดที่สองระบบไม่ตรงกัน ให้ฝ่ายบัญชีตรวจ`;
-  const G = [
-    ['peakOnly', 'อยู่ใน PEAK แต่ไม่อยู่ในหน้าตามหนี้', 'INV ยังใช้งานใน PEAK แต่ไม่มี (หรือถูกยกเลิก) ในหน้าตามหนี้ ถ้ายังไม่จ่าย อาจเป็นหนี้ที่ไม่มีใครตาม หรือเป็นใบที่ควร void ใน PEAK'],
-    ['bookOnly', 'อยู่ในหน้าตามหนี้ แต่ไม่อยู่ในรายงาน PEAK', 'มักเป็นใบที่ถูก void ใน PEAK แล้ว แต่หน้าตามหนี้ยังนับอยู่ หรือเป็นใบร่างที่ยังไม่อนุมัติ'],
-    ['paidInPeak', 'PEAK รับชำระแล้ว แต่หน้าตามหนี้ยังค้าง', 'ยอดค้างรับในหน้าตามหนี้สูงเกินจริง บันทึกรับเงินในหน้าตามหนี้ หรือกด "อัปเดตจาก PEAK"'],
-    ['paidInBook', 'หน้าตามหนี้รับเงินแล้ว แต่ PEAK ยังไม่รับชำระ', 'ยังไม่ได้บันทึกรับชำระหรือออกใบเสร็จใน PEAK'],
-    ['amount', 'ยอดก่อน VAT ไม่เท่ากัน', 'ตรวจว่าใบไหนถูกแก้หลังนำเข้า'],
-    ['badNo', 'เลข INV ในหน้าตามหนี้ไม่ใช่เลขใบแจ้งหนี้', 'ข้อมูลนำเข้าลงผิดช่อง'],
-  ];
-  const cell = (x) => (x ? `${fmt0(x.preVat)}` : '–');
-  const all = G.reduce((t, [k]) => t + c[k].length, 0);
-  $('ck-body').innerHTML = all ? G.filter(([k]) => c[k].length).map(([k, title, tip]) => `<details class="ck"${k === 'peakOnly' || k === 'paidInPeak' ? ' open' : ''}><summary>${esc(title)} <b>${c[k].length} ใบ</b></summary><p class="small">${esc(tip)}</p>
-    <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th>สถานะใน PEAK</th><th>ยอดใน PEAK</th><th>สถานะในหน้าตามหนี้</th><th>ยอดในหน้าตามหนี้</th><th>แก้ไข</th></tr>
-    ${c[k].slice(0, 60).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td>${r.peak ? esc(r.peak.status) : '–'}</td><td>${cell(r.peak)}</td><td>${r.book ? esc(BOOK_ST[r.book.state] || r.book.state) + (r.cancelledInBook ? '' : r.book.paidDate ? ' ' + esc(r.book.paidDate) : '') : 'ไม่มี'}</td><td>${cell(r.book)}</td><td class="ac">${acts(k, r)}</td></tr>`).join('')}</table></div>${c[k].length > 60 ? `<p class="small">แสดง 60 จาก ${c[k].length} ใบ</p>` : ''}</details>`).join('')
-    : '<p class="small">ไม่พบจุดที่ไม่ตรงกันระหว่าง PEAK กับหน้าตามหนี้</p>';
-  const extra = [];
-  if ((c.qtAmount || []).length) extra.push(`<details class="ck"><summary>QT ที่ PEAK ว่าออก INV ครบ แต่ยอด INV รวมไม่เท่ายอด QT <b>${c.qtAmount.length} ใบ</b></summary><p class="small">ตรวจว่า INV ออกเกิน ออกขาด หรืออ้างอิง QT ผิดใบ</p>
-    <div class="wrap"><table class="sum"><tr><th>QT</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th>ยอด QT</th><th>ยอด INV รวม</th><th>ส่วนต่าง</th><th style="text-align:left">INV</th></tr>
-    ${c.qtAmount.slice(0, 60).map((r) => `<tr><td class="mono">${esc(r.qtNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td>${fmt0(r.total)}</td><td>${fmt0(r.invoiced)}</td><td>${fmt0(r.invoiced - r.total)}</td><td class="mono" style="text-align:left;white-space:normal">${esc(r.ivNos)}</td></tr>`).join('')}</table></div></details>`);
-  if ((c.noQt || []).length) extra.push(`<details class="ck"><summary>INV ที่ไม่มีเลข QT อ้างอิง <b>${c.noQt.length} ใบ</b></summary><p class="small">ออกโดยไม่มี QT จริง หรือลืมใส่เลข QT ในช่องอ้างอิงของ PEAK · ใบกลุ่มนี้ไม่ถูกนับในตาราง QT</p>
-    <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th>สถานะใน PEAK</th><th>ยอดก่อน VAT</th><th>แก้ไข</th></tr>
-    ${c.noQt.slice(0, 60).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td>${r.peak ? esc(r.peak.status) : '–'}</td><td>${cell(r.peak)}</td><td class="ac">${acts('noQt', r)}</td></tr>`).join('')}</table></div></details>`);
-  if ((c.reviewed || []).length) extra.push(`<details class="ck"><summary>ตรวจแล้ว ไม่ต้องแก้ <b style="color:var(--ok-ink)">${c.reviewed.length} ใบ</b></summary><p class="small">ใบที่ฝ่ายบัญชีตรวจแล้วและบันทึกว่าไม่ต้องแก้ จะไม่ขึ้นในรายการข้างบนอีก แม้อัปโหลดรายงานใหม่</p>
-    <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th style="text-align:left">ผู้ตรวจ · เวลา · หมายเหตุ</th><th></th></tr>
-    ${c.reviewed.slice(0, 100).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td style="text-align:left;white-space:normal">${esc(r.note)}</td><td class="ac"><div class="act"><button type="button" data-act="undismiss">นำกลับมาตรวจ</button></div></td></tr>`).join('')}</table></div></details>`);
-  $('ck-body').insertAdjacentHTML('beforeend', extra.join(''));
-}
 const BOOK_ST = { Paid: 'รับเงินแล้ว', Outstanding: 'ค้างรับ', Overdue: 'เกินกำหนด', Closed: 'ยกเลิก' };
 // What accounting can do about one line of the check. Anything that writes asks once more in the row itself.
 const B = (act, label, cls = '') => `<button type="button" data-act="${act}"${cls ? ` class="${cls}"` : ''}>${label}</button>`;
@@ -341,38 +249,21 @@ document.addEventListener('click', (ev) => {
   cell.querySelector('input').focus();
 });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('.act input')) { ev.preventDefault(); ev.target.closest('td').querySelector('button[data-act="go"]').click(); } });
-function renderUp() {
-  const r = D.reports || {}, one = (x, t) => (x ? `<b>${t}:</b> ${fmt0(x.count)} ใบ · เอกสารวันที่ ${esc(x.from)} ถึง ${esc(x.to)} · อัปโหลดล่าสุด ${esc(x.at)}` : `<b>${t}:</b> ยังไม่ได้อัปโหลด`);
-  $('up-card').hidden = !(D.canUpload || r.qt || r.inv);
-  $('up-info').innerHTML = one(r.qt, 'รายงานใบเสนอราคา') + '<br>' + one(r.inv, 'รายงานใบแจ้งหนี้');
-  $('up-box').hidden = !D.canUpload;
+// The reports and the PEAK ↔ AR book check live on their own page (/recon), for accounting.
+function renderFoot() {
+  const r = D.reports || {}, one = (x, t) => (x ? `${t} ${fmt0(x.count)} ใบ (ถึง ${esc(x.to)} · อัปโหลด ${esc(x.at)})` : `${t}: ยังไม่ได้อัปโหลด`);
+  const c = D.checks, n = c ? ['peakOnly', 'bookOnly', 'paidInPeak', 'paidInBook', 'amount', 'oldOpen'].reduce((t, k) => t + (c[k] || []).length, 0) : 0;
+  $('src-card').hidden = !(r.qt || r.inv || D.canUpload);
+  $('src-line').innerHTML = `ข้อมูลจาก PEAK: ${one(r.qt, 'รายงานใบเสนอราคา')} · ${one(r.inv, 'รายงานใบแจ้งหนี้')}`
+    + (D.canUpload ? ` · <a href="/recon">${n ? `มี ${fmt0(n)} รายการที่ PEAK กับหน้าตามหนี้ไม่ตรงกัน ไปหน้าตรวจข้อมูล →` : 'อัปโหลดรายงานใหม่ / ตรวจข้อมูล →'}</a>` : '');
 }
-$('up-file').onchange = async (e) => {
-  const files = [...e.target.files]; if (!files.length) return;
-  const log = $('up-log'), say = (cls, t) => { log.insertAdjacentHTML('beforeend', `<div class="${cls}">${t}</div>`); };
-  log.innerHTML = ''; e.target.disabled = true;
-  let okAny = false;
-  for (const f of files) {
-    try {
-      say('', `กำลังอ่าน ${esc(f.name)} …`);
-      const { kind, rows } = reportRows(await readSheet(f));
-      const r = await fetch('/api/invoice-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'peak_report', kind, rows }) });
-      const d = await r.json().catch(() => null);
-      if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
-      okAny = true;
-      say('good', `✓ ${kind === 'qt' ? 'รายงานใบเสนอราคา' : 'รายงานใบแจ้งหนี้'}: ${fmt0(d.received)} ใบ (ใหม่ ${fmt0(d.added)} · แทนที่ ${fmt0(d.updated)})${kind === 'qt' && d.drafts ? ` · ใบร่าง ${d.drafts} ใบไม่นับในตาราง` : ''}${kind === 'inv' ? ` · มีเลข QT อ้างอิง ${fmt0(d.linked)} ใบ` : ''} · ในระบบรวม ${fmt0(d.total)} ใบ`);
-    } catch (err) { say('bad', `✕ ${esc(f.name)}: ${esc(err.message)}`); }
-  }
-  e.target.value = ''; e.target.disabled = false;
-  if (okAny) await load(true);
-};
 async function load(fresh) {
   try {
     const r = await fetch('/api/invoice-requests?view=pipeline', { cache: 'no-store', headers: fresh ? { 'x-fresh': '1' } : {} });
     if (r.status === 401) { location.href = '/signin.html?next=/sales'; return; }
     const d = await r.json().catch(() => null);
     if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
-    D = d; renderPipe(); renderInv(); renderChecks(); renderUp();
+    D = d; renderPipe(); renderInv(); renderFoot();
   } catch (e) { $('msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
   $('pipe-load').hidden = true;
 }

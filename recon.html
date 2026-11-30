@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตรวจข้อมูล · Globish Sales Desk</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('gsd_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500&family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+<style>
+.wrap{overflow-x:auto}
+table.sum{width:100%;border-collapse:collapse;font-size:13px}
+table.sum th,table.sum td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+table.sum th:first-child,table.sum td:first-child{text-align:left}
+table.sum th{font-size:12px;color:var(--muted);font-weight:500}
+table.sum tr.tot td{font-weight:500;color:var(--head)}
+.st.warn{background:color-mix(in srgb,var(--warn-ink) 12%,transparent);border-color:color-mix(in srgb,var(--warn-ink) 35%,transparent);color:var(--warn-ink)}
+.pf{margin:14px 0 6px;display:grid;gap:10px}.pf .r{display:grid;grid-template-columns:118px minmax(80px,1fr) 104px minmax(196px,300px);gap:4px 14px;align-items:center}
+.pf .l{font-size:13.5px;color:var(--head);font-weight:500}.pf .t{height:22px;border-radius:6px;background:var(--line2,var(--line));overflow:hidden}
+.pf .t i{display:block;height:100%;border-radius:6px;min-width:2px;transition:width .25s}.pf .v{font-size:16px;font-weight:600;color:var(--head);text-align:right;font-variant-numeric:tabular-nums}
+.pf .n{font-size:12.5px;color:var(--muted);line-height:1.4}
+.pc-q{background:var(--head)}.pc-i{background:var(--primary)}.pc-p{background:var(--ok-ink)}.pc-0{background:var(--muted);opacity:.35}
+.pgap{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 16px}.pgap div{flex:1 1 220px;border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;font-size:12.5px;color:var(--muted)}
+.pgap b{display:block;font-size:17px;color:var(--head);font-variant-numeric:tabular-nums}
+.pstk{display:flex;height:10px;border-radius:5px;overflow:hidden;min-width:2px}.pstk i{display:block;height:100%}
+.pleg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted);margin:8px 0 2px}.pleg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.pctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.pctl .seg{margin:0}.pctl select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:inherit;min-height:34px}
+#pipe-list summary{cursor:pointer;font-size:13px;color:var(--head);padding:8px 0;font-weight:500}
+@media (max-width:640px){.pf .r{grid-template-columns:1fr max-content}.pf .t{grid-column:1/-1;grid-row:2}.pf .n{grid-column:1/-1}}
+.pgap.four div{flex:1 1 180px}
+.pc-l{background:var(--muted);opacity:.28}.pc-o{background:var(--primary);opacity:.38}
+.up{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}.up input[type=file]{font:inherit;font-size:13px;max-width:100%}
+.upinfo{font-size:13px;color:var(--ink);line-height:1.8;margin:6px 0 10px}.upinfo b{font-weight:500;color:var(--head)}
+#up-log{font-size:13px;line-height:1.7;margin-top:8px}#up-log .bad{color:var(--bad-ink)}#up-log .good{color:var(--ok-ink)}
+.src{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin:12px 0 2px;font-size:12.5px;color:var(--muted);line-height:1.7}
+.src-t{height:8px;border-radius:4px;background:var(--muted);opacity:1;overflow:hidden;margin-bottom:8px;background:color-mix(in srgb,var(--muted) 35%,transparent)}.src-t i{display:block;height:100%}
+.src-a{background:var(--ok-ink)}.src-p{background:color-mix(in srgb,var(--muted) 55%,transparent)}
+.src-l{display:grid;gap:2px}.src-l b{color:var(--head);font-weight:500}.src .dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.src-n{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}.src-n b{color:var(--head)}.src .chk{display:inline-flex;align-items:center;gap:6px;margin-left:10px;color:var(--head);cursor:pointer;min-height:28px}
+.srcm{display:inline-block;font-size:10.5px;border-radius:999px;padding:0 7px;margin-left:6px;border:1px solid var(--line);color:var(--muted);vertical-align:1px}
+.srcm.full{border-color:var(--ok-line);color:var(--ok-ink);background:var(--ok-bg)}.srcm.mix{border-color:color-mix(in srgb,var(--warn-ink) 35%,transparent);color:var(--warn-ink)}
+table.sum tr.cut td{text-align:center;font-size:11.5px;color:var(--muted);background:var(--panel-2);border-top:2px dashed var(--line2);padding:4px 8px}
+.act{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center}
+.act button,.act a.b{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--head);border-radius:999px;padding:3px 10px;cursor:pointer;min-height:28px;text-decoration:none;white-space:nowrap}
+.act button:hover,.act a.b:hover{border-color:var(--primary);color:var(--primary)}.act button.dg{color:var(--bad-ink);border-color:color-mix(in srgb,var(--bad-ink) 40%,transparent)}
+.act button.go{background:var(--primary);border-color:var(--primary);color:#fff}.act button[disabled]{opacity:.5;cursor:default}
+.act input{font:inherit;font-size:12.5px;padding:4px 8px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:inherit;min-height:28px;width:220px;max-width:100%}
+.act .w{flex-basis:100%;text-align:right;font-size:11.5px;color:var(--bad-ink);white-space:normal}
+table.sum td.ac{white-space:normal;min-width:230px}
+details.ck{border-top:1px solid var(--line);padding:8px 0}details.ck summary{cursor:pointer;font-size:13.5px;color:var(--head)}details.ck summary b{color:var(--warn-ink);font-weight:600;margin-left:6px}
+.pctl select{max-width:100%}
+details.how{font-size:12.5px;color:var(--muted);margin-top:8px}details.how summary{cursor:pointer}details.how ol{margin:6px 0 0 18px;line-height:1.8}
+
+.sot{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:10px}
+.sot>div{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;font-size:13px;line-height:1.6}
+.sot b{display:block;color:var(--head);font-weight:500}.sot .who{display:inline-block;font-size:11.5px;border-radius:999px;padding:0 8px;margin-bottom:4px;border:1px solid var(--line);color:var(--muted)}
+.sot .who.pk{color:var(--primary);border-color:var(--primary)}
+.rcs{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}.rcs th,.rcs td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line)}
+.rcs th{font-weight:500;color:var(--muted);font-size:12px}.rcs td:first-child,.rcs th:first-child{text-align:left}.rcs tr.d td{font-weight:600;color:var(--head);border-bottom:0}
+.rcs td.bad{color:var(--bad-ink)}.rcs td.good{color:var(--ok-ink)}
+.rcx{margin:12px 0 0;padding:0;list-style:none;font-size:13px;line-height:1.9}.rcx li{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--line)}.rcx li b{font-variant-numeric:tabular-nums;color:var(--head);font-weight:500;white-space:nowrap}
+.rcx a{color:var(--primary);text-decoration:none}.rcx a:hover{text-decoration:underline}
+</style>
+</head>
+<body data-page="recon">
+<div class="app"><nav class="rail" id="rail"></nav><div class="main">
+<header class="top"><h1 id="page-title">ตรวจข้อมูล</h1><div class="top-r" id="top-r"></div></header>
+<script src="/shell.js"></script>
+<main>
+  <div id="msg"></div>
+  <div class="card"><h2>แหล่งข้อมูลหลัก: ข้อมูลแต่ละเรื่องมีที่เดียวที่ถือเป็นตัวจริง</h2>
+    <p class="hint">เมื่อ PEAK กับ Sales Desk ไม่ตรงกัน ให้แก้ฝั่งที่ไม่ใช่ตัวจริงให้ตามตัวจริงเสมอ ปุ่มแก้ไขในหน้านี้ทำตามหลักนี้ทุกปุ่ม</p>
+    <div class="sot">
+      <div><span class="who pk">ตัวจริง: PEAK</span><b>เอกสาร</b>มีใบนี้ไหม เลขเอกสาร ลูกค้า ยอด และถูก void หรือยัง · Sales Desk ต้องตาม PEAK</div>
+      <div><span class="who pk">ตัวจริง: PEAK</span><b>การรับชำระ</b>ใบที่ PEAK รับชำระแล้วถือว่าจ่ายแล้ว · ถ้าเงินเข้าแต่ PEAK ยังไม่รับชำระ ให้ออกใบเสร็จจากหน้าตามหนี้ เพื่อให้ PEAK ถูกก่อน</div>
+      <div><span class="who">ตัวจริง: Sales Desk</span><b>การติดตามหนี้</b>วันนัดจ่าย บันทึกการติดตาม เซลเจ้าของงาน กลุ่มลูกค้า และ QT ที่ INV ผูกอยู่ · PEAK ไม่มีข้อมูลนี้</div>
+    </div>
+  </div>
+  <div class="card" id="rc-card" hidden><h2>กระทบยอด INV: PEAK เทียบกับหน้าตามหนี้</h2>
+    <p class="hint" id="rc-hint"></p><div class="wrap" id="rc-sum"></div><ul class="rcx" id="rc-why"></ul>
+  </div>
+  <div class="card" id="ck-card" hidden><h2>รายการที่ไม่ตรงกัน</h2>
+    <p class="hint" id="ck-hint"></p><div id="ck-msg" role="status" aria-live="polite"></div><div id="ck-body"></div>
+  </div>
+  <div class="card" id="up-card" hidden><h2>ข้อมูลจาก PEAK</h2>
+    <p class="hint">ตาราง QT ใช้รายงานใบเสนอราคาและรายงานใบแจ้งหนี้ที่ export จาก PEAK เป็น Excel อัปโหลดใหม่ได้ทุกเมื่อเพื่อให้ตัวเลขเป็นปัจจุบัน ไม่ใช้โควตา PEAK API</p>
+    <div class="upinfo" id="up-info"></div>
+    <div id="up-box" hidden>
+      <div class="up"><label for="up-file" class="small">เลือกไฟล์รายงาน (.xlsx) เลือกหลายไฟล์พร้อมกันได้</label><input type="file" id="up-file" accept=".xlsx" multiple></div>
+      <div id="up-log" role="status" aria-live="polite"></div>
+      <details class="how"><summary>วิธี export จาก PEAK</summary><ol><li>PEAK › รายรับ › ใบเสนอราคา (หรือใบแจ้งหนี้) › พิมพ์รายงาน</li><li>เลือกช่วงวันที่ เช่น 01/01 ถึงวันนี้ ประเภท "แสดงข้อมูลพื้นฐาน" แล้วดาวน์โหลดเป็น Excel</li><li>อัปโหลดทั้งสองไฟล์ที่นี่ ระบบแยกชนิดรายงานให้เอง เอกสารเลขเดิมจะถูกแทนด้วยข้อมูลใหม่ ส่วนเอกสารช่วงอื่นที่เคยอัปโหลดไว้ยังอยู่</li></ol></details>
+    </div>
+  </div>
+  <div class="card" id="rc-none" hidden><div class="empty">ยังไม่มีรายงานใบแจ้งหนี้จาก PEAK อัปโหลดรายงานด้านบนเพื่อเริ่มตรวจ</div></div>
+  <div class="empty" id="pipe-load">กำลังโหลด...</div>
+</main>
+</div></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const fmt0 = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
+let D = {};
+// ── Both sides in one table, and what each list of differences accounts for ─────────────────────────────────────
+function renderSum() {
+  const c = D.checks, t = c && c.totals;
+  $('rc-card').hidden = !t; $('rc-none').hidden = !!c || !D.canUpload;
+  if (!t) return;
+  $('rc-hint').textContent = `INV ที่ออกช่วง ${c.from} ถึง ${c.to} · ยอดก่อน VAT ทั้งสองฝั่ง · ฝั่ง PEAK มาจากรายงานที่อัปโหลดล่าสุด (${(D.reports.inv || {}).at || '-'}) ถ้าเพิ่งแก้ใน PEAK ให้อัปโหลดรายงานใหม่ก่อนดูผล`;
+  const d = (a, b) => { const x = Math.round(a - b); return `<td class="${x ? 'bad' : 'good'}">${x ? (x > 0 ? '+' : '') + fmt0(x) : 'ตรงกัน'}</td>`; };
+  $('rc-sum').innerHTML = `<table class="rcs"><tr><th></th><th>INV (ใบ)</th><th>ยอด INV</th><th>ยังไม่รับชำระ (ใบ)</th><th>ยอดที่ยังไม่รับชำระ</th></tr>
+    <tr><td>PEAK <span class="small">(ตัวจริง)</span></td><td>${fmt0(t.peak.n)}</td><td>${fmt0(t.peak.preVat)}</td><td>${fmt0(t.peak.openN)}</td><td>${fmt0(t.peak.open)}</td></tr>
+    <tr><td>หน้าตามหนี้</td><td>${fmt0(t.book.n)}</td><td>${fmt0(t.book.preVat)}</td><td>${fmt0(t.book.openN)}</td><td>${fmt0(t.book.open)}</td></tr>
+    <tr class="d"><td>ส่วนต่าง (PEAK − หน้าตามหนี้)</td>${d(t.peak.n, t.book.n)}${d(t.peak.preVat, t.book.preVat)}${d(t.peak.openN, t.book.openN)}${d(t.peak.open, t.book.open)}</tr></table>`;
+  const amt = (xs, f) => xs.reduce((s, r) => s + (f(r) || 0), 0), pv = (r) => (r.peak || {}).preVat, bv = (r) => (r.book || {}).preVat;
+  const W = [['peakOnly', 'อยู่ใน PEAK แต่ไม่อยู่ในหน้าตามหนี้', pv], ['bookOnly', 'อยู่ในหน้าตามหนี้ แต่ไม่อยู่ในรายงาน PEAK', bv], ['paidInPeak', 'PEAK รับชำระแล้ว แต่หน้าตามหนี้ยังค้าง', pv],
+    ['paidInBook', 'หน้าตามหนี้รับเงินแล้ว แต่ PEAK ยังไม่รับชำระ', pv], ['amount', 'ยอดก่อน VAT ไม่เท่ากัน', (r) => Math.abs((pv(r) || 0) - (bv(r) || 0))], ['oldOpen', 'INV ก่อนปี 2026 ที่ PEAK ยังค้างชำระ และไม่มีใครตาม', pv]];
+  const rows = W.filter(([k]) => (c[k] || []).length).map(([k, label, f]) => `<li><a href="#g-${k}">${esc(label)}</a><b>${fmt0(c[k].length)} ใบ · ${fmt0(amt(c[k], f))} บาท</b></li>`);
+  $('rc-why').innerHTML = rows.length ? `<li style="border:0;color:var(--muted)"><span>ส่วนต่างมาจากรายการเหล่านี้ กดเพื่อไปแก้</span></li>${rows.join('')}` : '<li style="border:0"><span>ไม่มีรายการที่ไม่ตรงกัน ทั้งสองระบบตรงกันแล้ว</span></li>';
+}
+// ── PEAK reports (Excel) ────────────────────────────────────────────────────────────────────────────────────────────
+// An .xlsx is a zip of XML files. PEAK's report is one sheet of shared strings and numbers, so it is read here without
+// a library: unzip (DecompressionStream), then the two XML parts.
+async function unzip(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf), td = new TextDecoder();
+  let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์ Excel (.xlsx)');
+  const n = dv.getUint16(e + 10, true), files = new Map(); let p = dv.getUint32(e + 16, true);
+  for (let i = 0; i < n; i++) {
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), at = dv.getUint32(p + 42, true);
+    const name = td.decode(u8.subarray(p + 46, p + 46 + nl));
+    const start = at + 30 + dv.getUint16(at + 26, true) + dv.getUint16(at + 28, true);
+    files.set(name, { method, data: u8.subarray(start, start + size) });
+    p += 46 + nl + xl + cl;
+  }
+  return async (name) => {
+    const f = files.get(name); if (!f) return null;
+    if (f.method === 0) return td.decode(f.data);
+    if (f.method !== 8 || typeof DecompressionStream === 'undefined') throw new Error('เบราว์เซอร์นี้อ่านไฟล์ Excel ไม่ได้ ลองใช้ Chrome รุ่นใหม่');
+    return new Response(new Blob([f.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  };
+}
+async function readSheet(file) {
+  const get = await unzip(await file.arrayBuffer());
+  const xml = (t) => new DOMParser().parseFromString(t, 'application/xml');
+  const ssT = await get('xl/sharedStrings.xml'), shT = await get('xl/worksheets/sheet1.xml');
+  if (!shT) throw new Error('ไม่พบแผ่นงานในไฟล์');
+  const ss = ssT ? [...xml(ssT).getElementsByTagName('si')].map((si) => [...si.getElementsByTagName('t')].map((x) => x.textContent).join('')) : [];
+  const colOf = (ref) => { let c = 0; for (const ch of ref.replace(/\d+/g, '')) c = c * 26 + ch.charCodeAt(0) - 64; return c - 1; };
+  return [...xml(shT).getElementsByTagName('row')].map((r) => { const out = [];
+    for (const c of r.getElementsByTagName('c')) { const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+      out[colOf(c.getAttribute('r'))] = t === 's' ? ss[Number(v && v.textContent)] ?? '' : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map((x) => x.textContent).join('') : v ? v.textContent : ''; }
+    return out; });
+}
+// PEAK's report → the rows the server stores. The report type is told from its column names.
+function reportRows(grid) {
+  const hi = grid.findIndex((r) => r && r.includes('เลขที่เอกสาร'));
+  if (hi < 0) throw new Error('ไม่พบหัวตาราง "เลขที่เอกสาร" ไฟล์นี้ไม่ใช่รายงานใบเสนอราคาหรือใบแจ้งหนี้ของ PEAK');
+  const h = grid[hi], ix = (n) => h.indexOf(n), kind = ix('วันที่ใช้ได้ถึง') >= 0 ? 'qt' : ix('วันที่ครบกำหนด') >= 0 ? 'inv' : '';
+  if (!kind) throw new Error('ไม่รู้จักชนิดรายงาน (ต้องเป็นรายงานใบเสนอราคา หรือรายงานใบแจ้งหนี้)');
+  const need = ['เลขที่เอกสาร', 'วันที่ออก', 'สถานะ', 'ชื่อลูกค้า', 'ไม่มี VAT', 'VAT 0%', 'VAT 7%', 'ทั้งหมด'].filter((n) => ix(n) < 0);
+  if (need.length) throw new Error('รายงานขาดคอลัมน์: ' + need.join(', '));
+  const g = (r, n) => { const i = ix(n); return i < 0 || r[i] === undefined ? '' : String(r[i]).trim(); };
+  const rows = grid.slice(hi + 1).filter((r) => r && g(r, 'เลขที่เอกสาร')).map((r) => ({ no: g(r, 'เลขที่เอกสาร'), issue: g(r, 'วันที่ออก'), until: g(r, kind === 'qt' ? 'วันที่ใช้ได้ถึง' : 'วันที่ครบกำหนด'),
+    ref: g(r, 'อ้างอิง'), sysRef: g(r, 'อ้างอิงจากระบบ'), status: g(r, 'สถานะ'), company: g(r, 'ชื่อลูกค้า'), taxId: g(r, 'เลขที่ 13 หลัก'), branch: g(r, 'สาขา'), product: g(r, 'ชื่อสินค้า/บริการ').slice(0, 120),
+    novat: g(r, 'ไม่มี VAT'), vat0: g(r, 'VAT 0%'), vat7: g(r, 'VAT 7%'), total: g(r, 'ทั้งหมด') }));
+  if (!rows.length) throw new Error('ไม่พบรายการเอกสารในรายงาน');
+  return { kind, rows };
+}
+// PEAK's invoice report against the AR book (accounting / admins): each group is a list to look into.
+function renderChecks() {
+  const c = D.checks;
+  $('ck-card').hidden = !c;
+  if (!c) return;
+  $('ck-hint').textContent = `เทียบ INV ที่ออกช่วง ${c.from} ถึง ${c.to} กับหน้าตามหนี้ (หน้าตามหนี้เก็บครบตั้งแต่ปี 2026 ใบก่อนหน้านั้นตรวจเฉพาะใบที่ PEAK ยังค้างชำระ) · แต่ละกลุ่มคือจุดที่สองระบบไม่ตรงกัน แก้จากปุ่มในแถวได้เลย · ใบที่ตรวจแล้วว่าไม่ต้องแก้ ให้กด "ตรวจแล้ว ไม่ต้องแก้" จะได้ไม่ขึ้นซ้ำ`;
+  const G = [
+    ['peakOnly', 'อยู่ใน PEAK แต่ไม่อยู่ในหน้าตามหนี้', 'INV ยังใช้งานใน PEAK แต่ไม่มี (หรือถูกยกเลิก) ในหน้าตามหนี้ ถ้ายังไม่จ่าย อาจเป็นหนี้ที่ไม่มีใครตาม หรือเป็นใบที่ควร void ใน PEAK'],
+    ['bookOnly', 'อยู่ในหน้าตามหนี้ แต่ไม่อยู่ในรายงาน PEAK', 'มักเป็นใบที่ถูก void ใน PEAK แล้ว แต่หน้าตามหนี้ยังนับอยู่ หรือเป็นใบร่างที่ยังไม่อนุมัติ'],
+    ['paidInPeak', 'PEAK รับชำระแล้ว แต่หน้าตามหนี้ยังค้าง', 'ยอดค้างรับในหน้าตามหนี้สูงเกินจริง บันทึกรับเงินในหน้าตามหนี้ หรือกด "อัปเดตจาก PEAK"'],
+    ['paidInBook', 'หน้าตามหนี้รับเงินแล้ว แต่ PEAK ยังไม่รับชำระ', 'ยังไม่ได้บันทึกรับชำระหรือออกใบเสร็จใน PEAK'],
+    ['amount', 'ยอดก่อน VAT ไม่เท่ากัน', 'ตรวจว่าใบไหนถูกแก้หลังนำเข้า'],
+    ['badNo', 'เลข INV ในหน้าตามหนี้ไม่ใช่เลขใบแจ้งหนี้', 'ข้อมูลนำเข้าลงผิดช่อง'],
+    ['oldOpen', 'INV ก่อนปี 2026 ที่ PEAK ยังค้างชำระ และไม่มีใครตาม', 'ใบเก่าที่ PEAK ยังไม่รับชำระ แต่ไม่อยู่ในหน้าตามหนี้ ถ้าเป็นหนี้จริงให้นำเข้าหน้าตามหนี้เพื่อตาม ถ้าไม่ใช่ (ยกเลิกงาน ออกผิด) ให้ void ใน PEAK'],
+  ];
+  const cell = (x) => (x ? `${fmt0(x.preVat)}` : '–');
+  const all = G.reduce((t, [k]) => t + (c[k] || []).length, 0);
+  $('ck-body').innerHTML = all ? G.filter(([k]) => (c[k] || []).length).map(([k, title, tip]) => `<details class="ck" id="g-${k}"${k === 'peakOnly' || k === 'paidInPeak' ? ' open' : ''}><summary>${esc(title)} <b>${c[k].length} ใบ</b></summary><p class="small">${esc(tip)}</p>
+    <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th>สถานะใน PEAK</th><th>ยอดใน PEAK</th><th>สถานะในหน้าตามหนี้</th><th>ยอดในหน้าตามหนี้</th><th>แก้ไข</th></tr>
+    ${c[k].slice(0, 60).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td>${r.peak ? esc(r.peak.status) : '–'}</td><td>${cell(r.peak)}</td><td>${r.book ? esc(BOOK_ST[r.book.state] || r.book.state) + (r.cancelledInBook ? '' : r.book.paidDate ? ' ' + esc(r.book.paidDate) : '') : 'ไม่มี'}</td><td>${cell(r.book)}</td><td class="ac">${acts(k, r)}</td></tr>`).join('')}</table></div>${c[k].length > 60 ? `<p class="small">แสดง 60 จาก ${c[k].length} ใบ</p>` : ''}</details>`).join('')
+    : '<p class="small">ไม่พบจุดที่ไม่ตรงกันระหว่าง PEAK กับหน้าตามหนี้</p>';
+  const extra = [];
+  if ((c.qtAmount || []).length) extra.push(`<details class="ck"><summary>QT ที่ PEAK ว่าออก INV ครบ แต่ยอด INV รวมไม่เท่ายอด QT <b>${c.qtAmount.length} ใบ</b></summary><p class="small">ตรวจว่า INV ออกเกิน ออกขาด หรืออ้างอิง QT ผิดใบ</p>
+    <div class="wrap"><table class="sum"><tr><th>QT</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th>ยอด QT</th><th>ยอด INV รวม</th><th>ส่วนต่าง</th><th style="text-align:left">INV</th></tr>
+    ${c.qtAmount.slice(0, 60).map((r) => `<tr><td class="mono">${esc(r.qtNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td>${fmt0(r.total)}</td><td>${fmt0(r.invoiced)}</td><td>${fmt0(r.invoiced - r.total)}</td><td class="mono" style="text-align:left;white-space:normal">${esc(r.ivNos)}</td></tr>`).join('')}</table></div></details>`);
+  if ((c.noQt || []).length) extra.push(`<details class="ck"><summary>INV ที่ไม่มีเลข QT อ้างอิง <b>${c.noQt.length} ใบ</b></summary><p class="small">ออกโดยไม่มี QT จริง หรือลืมใส่เลข QT ในช่องอ้างอิงของ PEAK · ใบกลุ่มนี้ไม่ถูกนับในตาราง QT</p>
+    <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th>สถานะใน PEAK</th><th>ยอดก่อน VAT</th><th>แก้ไข</th></tr>
+    ${c.noQt.slice(0, 60).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td>${r.peak ? esc(r.peak.status) : '–'}</td><td>${cell(r.peak)}</td><td class="ac">${acts('noQt', r)}</td></tr>`).join('')}</table></div></details>`);
+  if ((c.reviewed || []).length) extra.push(`<details class="ck"><summary>ตรวจแล้ว ไม่ต้องแก้ <b style="color:var(--ok-ink)">${c.reviewed.length} ใบ</b></summary><p class="small">ใบที่ฝ่ายบัญชีตรวจแล้วและบันทึกว่าไม่ต้องแก้ จะไม่ขึ้นในรายการข้างบนอีก แม้อัปโหลดรายงานใหม่</p>
+    <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th style="text-align:left">ผู้ตรวจ · เวลา · หมายเหตุ</th><th></th></tr>
+    ${c.reviewed.slice(0, 100).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td style="text-align:left;white-space:normal">${esc(r.note)}</td><td class="ac"><div class="act"><button type="button" data-act="undismiss">นำกลับมาตรวจ</button></div></td></tr>`).join('')}</table></div></details>`);
+  $('ck-body').insertAdjacentHTML('beforeend', extra.join(''));
+}
+const BOOK_ST = { Paid: 'รับเงินแล้ว', Outstanding: 'ค้างรับ', Overdue: 'เกินกำหนด', Closed: 'ยกเลิก' };
+// What accounting can do about one line of the check. Anything that writes asks once more in the row itself.
+const B = (act, label, cls = '') => `<button type="button" data-act="${act}"${cls ? ` class="${cls}"` : ''}>${label}</button>`;
+function acts(k, r) {
+  const a = k === 'peakOnly' || k === 'oldOpen' ? [r.cancelledInBook ? '' : B('import', 'นำเข้าหน้าตามหนี้'), B('void', 'Void ใน PEAK…', 'dg'), B('dismiss', 'ตรวจแล้ว ไม่ต้องแก้…')]
+    : k === 'bookOnly' ? [B('cancel', 'ยกเลิกในหน้าตามหนี้…')]
+    : k === 'paidInPeak' ? [B('pull', 'ดึงการรับเงินจาก PEAK')]
+    : k === 'paidInBook' ? ['<a class="b" href="/ar">ออกใบเสร็จที่หน้าตามหนี้ →</a>', B('dismiss', 'ตรวจแล้ว ไม่ต้องแก้…')]
+    : k === 'amount' ? [B('pull', 'อัปเดตจาก PEAK'), B('dismiss', 'ตรวจแล้ว ไม่ต้องแก้…')]
+    : k === 'noQt' ? [B('link', 'ผูกกับ QT…'), B('noqt', 'ไม่มี QT')]
+    : ['<span class="small">แก้เลขในชีต Invoices</span>'];
+  return `<div class="act">${a.filter(Boolean).join('')}</div>`;
+}
+// act → what it sends, and what it asks for first (ask: placeholder of the one input; need: the input is required).
+const ACTS = {
+  import: { send: (no) => ({ kind: 'import_book', ivNo: no }), done: 'นำเข้าหน้าตามหนี้แล้ว' },
+  pull: { refresh: true, done: 'อัปเดตจาก PEAK แล้ว' },
+  noqt: { send: (no) => ({ kind: 'link_qt', ivNo: no, qtNo: 'NONE' }), done: 'บันทึกว่าไม่มี QT แล้ว' },
+  undismiss: { send: (no) => ({ kind: 'undismiss', ivNo: no }), done: 'นำกลับมาในรายการตรวจแล้ว' },
+  void: { ask: 'เหตุผลที่ void *', need: true, go: 'ยืนยัน Void ใน PEAK', warn: 'Void ใน PEAK ย้อนกลับไม่ได้ ระบบจะตรวจก่อนว่าใบนี้ยังอนุมัติอยู่และไม่มีการรับชำระ', send: (no, v) => ({ kind: 'void_peak', ivNo: no, note: v }), done: 'Void ใน PEAK แล้ว' },
+  cancel: { ask: 'หมายเหตุ (ถ้ามี)', go: 'ยืนยันยกเลิกในหน้าตามหนี้', warn: 'ระบบจะตรวจกับ PEAK ก่อนว่าใบนี้ไม่ใช่ใบที่อนุมัติอยู่แล้ว ใบจะออกจากยอดค้างรับ', send: (no, v) => ({ kind: 'cancel_book', ivNo: no, note: v }), done: 'ยกเลิกในหน้าตามหนี้แล้ว' },
+  dismiss: { ask: 'ตรวจแล้วเป็นอย่างไร *', need: true, go: 'บันทึก', send: (no, v) => ({ kind: 'dismiss', ivNo: no, note: v }), done: 'บันทึกว่าตรวจแล้ว' },
+  link: { ask: 'เลข QT เช่น QO-20260300044 *', need: true, go: 'ผูกกับ QT นี้', send: (no, v) => ({ kind: 'link_qt', ivNo: no, qtNo: v }), done: 'ผูกกับ QT แล้ว' },
+  qopen: { qt: true, send: (no) => ({ kind: 'qt_review', qtNo: no, as: 'open' }), done: 'บันทึกว่ายังเปิดอยู่' },
+  qlost: { qt: true, send: (no) => ({ kind: 'qt_review', qtNo: no, as: 'lost' }), done: 'บันทึกว่าไม่ได้ปิด' },
+  qclear: { qt: true, send: (no) => ({ kind: 'qt_review', qtNo: no, as: '' }), done: 'ล้างผลการตรวจแล้ว' },
+};
+async function post(method, body) {
+  const r = await fetch('/api/invoice-requests', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => null);
+  if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
+  return d;
+}
+async function runAct(act, no, value, cell) {
+  const A = ACTS[act], say = (cls, t) => { $('ck-msg').innerHTML = `<div class="msg ${cls}">${esc(t)}</div>`; };
+  cell.querySelectorAll('button,input').forEach((x) => { x.disabled = true; });
+  try {
+    const d = A.refresh ? await post('PATCH', { action: 'ar_refresh', ivNo: no }) : await post('POST', { action: 'sales_fix', ...A.send(no, value) });
+    say(d.warn ? 'err' : 'ok', `${no}: ${A.done}${d.changes && d.changes.length ? ' · ' + d.changes.join(', ') : ''}${d.warn ? ' — ' + d.warn : ''}`);
+    await load(true);
+  } catch (e) { say('err', `${no}: ${e.message}`); cell.querySelectorAll('button,input').forEach((x) => { x.disabled = false; }); }
+}
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('.act button[data-act]'); if (!b) return;
+  const tr = b.closest('tr'), no = tr.dataset.no, cell = b.closest('td'), act = b.dataset.act, A = ACTS[act];
+  if (act === 'back') { cell.innerHTML = cell.dataset.was; return; }
+  if (act === 'go') { const A2 = ACTS[cell.dataset.act], v = (cell.querySelector('input') || {}).value || ''; if (A2.need && !v.trim()) { cell.querySelector('input').focus(); return; } runAct(cell.dataset.act, no, v.trim(), cell); return; }
+  if (!A.ask) { runAct(act, no, '', cell); return; }
+  cell.dataset.was = cell.innerHTML; cell.dataset.act = act;
+  cell.innerHTML = `<div class="act"><input type="text" maxlength="300" placeholder="${esc(A.ask)}" aria-label="${esc(A.ask)}"><button type="button" data-act="go" class="${act === 'void' ? 'dg' : 'go'}">${esc(A.go)}</button><button type="button" data-act="back">ยกเลิก</button>${A.warn ? `<span class="w">${esc(A.warn)}</span>` : ''}</div>`;
+  cell.querySelector('input').focus();
+});
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('.act input')) { ev.preventDefault(); ev.target.closest('td').querySelector('button[data-act="go"]').click(); } });
+function renderUp() {
+  const r = D.reports || {}, one = (x, t) => (x ? `<b>${t}:</b> ${fmt0(x.count)} ใบ · เอกสารวันที่ ${esc(x.from)} ถึง ${esc(x.to)} · อัปโหลดล่าสุด ${esc(x.at)}` : `<b>${t}:</b> ยังไม่ได้อัปโหลด`);
+  $('up-card').hidden = !(D.canUpload || r.qt || r.inv);
+  $('up-info').innerHTML = one(r.qt, 'รายงานใบเสนอราคา') + '<br>' + one(r.inv, 'รายงานใบแจ้งหนี้');
+  $('up-box').hidden = !D.canUpload;
+}
+$('up-file').onchange = async (e) => {
+  const files = [...e.target.files]; if (!files.length) return;
+  const log = $('up-log'), say = (cls, t) => { log.insertAdjacentHTML('beforeend', `<div class="${cls}">${t}</div>`); };
+  log.innerHTML = ''; e.target.disabled = true;
+  let okAny = false;
+  for (const f of files) {
+    try {
+      say('', `กำลังอ่าน ${esc(f.name)} …`);
+      const { kind, rows } = reportRows(await readSheet(f));
+      const r = await fetch('/api/invoice-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'peak_report', kind, rows }) });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
+      okAny = true;
+      say('good', `✓ ${kind === 'qt' ? 'รายงานใบเสนอราคา' : 'รายงานใบแจ้งหนี้'}: ${fmt0(d.received)} ใบ (ใหม่ ${fmt0(d.added)} · แทนที่ ${fmt0(d.updated)})${kind === 'qt' && d.drafts ? ` · ใบร่าง ${d.drafts} ใบไม่นับในตาราง` : ''}${kind === 'inv' ? ` · มีเลข QT อ้างอิง ${fmt0(d.linked)} ใบ` : ''} · ในระบบรวม ${fmt0(d.total)} ใบ`);
+    } catch (err) { say('bad', `✕ ${esc(f.name)}: ${esc(err.message)}`); }
+  }
+  e.target.value = ''; e.target.disabled = false;
+  if (okAny) await load(true);
+};
+async function load(fresh) {
+  try {
+    const r = await fetch('/api/invoice-requests?view=pipeline', { cache: 'no-store', headers: fresh ? { 'x-fresh': '1' } : {} });
+    if (r.status === 401) { location.href = '/signin.html?next=/recon'; return; }
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
+    if (!d.canUpload) throw new Error('หน้านี้สำหรับฝ่ายบัญชี');
+    D = d; renderSum(); renderChecks(); renderUp();
+  } catch (e) { $('msg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  $('pipe-load').hidden = true;
+}
+document.addEventListener('click', (ev) => { const a = ev.target.closest('.rcx a'); if (!a) return; const d = document.querySelector(a.getAttribute('href')); if (d) d.open = true; });
+load();
+</script>
+</body>
+</html>

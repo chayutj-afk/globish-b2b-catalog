@@ -960,6 +960,9 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
     [s, j] = await call(ACCT, 'POST', '/api/invoice-requests', { action: 'peak_report', kind: 'inv', rows: [{ ...I2('IV-20250700001', '', 'รับชำระแล้ว', 7000), issue: '10/07/2025', until: '09/08/2025' }, { ...I2('IV-20250700002', '', 'เกินเวลารับชำระ', 3000), issue: '11/07/2025', until: '10/08/2025' }] });
     d = await view(); const old = (d.invMonths || []).filter((x) => x.m === '07/2025');
     ok(s === 200 && !has(d, 'peakOnly', 'IV-20250700001') && !has(d, 'noQt', 'IV-20250700001') && d.checks.from.slice(6) === '2026', 'a 2025 INV in the report is not listed for checking (' + d.checks.from + ')');
+    ok(has(d, 'oldOpen', 'IV-20250700002') && !has(d, 'oldOpen', 'IV-20250700001'), 'the unpaid 2025 INV nobody follows is listed on its own; the paid one is not');
+    const T = d.checks.totals; ok(T && T.peak.n > 0 && T.book.n > 0 && T.peak.preVat >= T.peak.open && T.book.preVat >= T.book.open && T.peak.openN <= T.peak.n, 'both sides are summed for the reconciliation table ' + JSON.stringify(T));
+    [s, j] = await fix(ACCT, { kind: 'dismiss', ivNo: 'IV-20250700002', note: 'ลูกค้ายกเลิกงาน รอ void' }); d = await view(); ok(s === 200 && !has(d, 'oldOpen', 'IV-20250700002') && has(d, 'reviewed', 'IV-20250700002'), 'an old INV can be marked as checked');
     ok(old.reduce((t, x) => t + x.n, 0) === 2 && old.reduce((t, x) => t + x.pk, 0) === 2 && old.reduce((t, x) => t + x.inv, 0) === 10000 && old.reduce((t, x) => t + x.paid, 0) === 7000, 'and shows in the INV-by-month table from the report: 2 INVs, paid = the one PEAK calls paid');
     // verdict on a QT accepted long ago
     [s, j] = await fix(ACCT, { kind: 'qt_review', qtNo: 'QO-20200100001', as: 'open' }); d = await view(); let qv = (d.pipeline || []).find((q) => q.qtNo === 'QO-20200100001');

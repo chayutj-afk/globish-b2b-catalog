@@ -193,18 +193,19 @@ function renderInv() {
   const inPeriod = (q) => !m || m === 'all' || (m.startsWith('y:') ? q.m.slice(3) === m.slice(2) : q.m === m);
   const xs = every.filter((q) => inPeriod(q) && (!PIPE_G || q.seg === PIPE_G));
   $('im-f').innerHTML = (D.pipeline || []).length ? `ใช้ตัวกรองเดียวกับด้านบน: INV ที่ออกใน <b>${esc(PERIOD())}</b> · <b>${esc(PIPE_G || 'ทุกกลุ่มลูกค้า')}</b>${PIPE_X || PIPE_APP ? ' · ตัวกรองขนาด QT และ "เฉพาะ QT ที่ขอผ่านระบบใหม่" ไม่มีผลกับตารางนี้ เพราะนับจาก INV ทุกใบ' : ''}` : '';
-  const add = (ys) => ys.reduce((t, q) => ({ n: t.n + q.n, inv: t.inv + q.inv, paid: t.paid + q.paid }), { n: 0, inv: 0, paid: 0 });
+  const add = (ys) => ys.reduce((t, q) => ({ n: t.n + q.n, inv: t.inv + q.inv, paid: t.paid + q.paid, pk: t.pk + (q.pk || 0) }), { n: 0, inv: 0, paid: 0, pk: 0 });
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0), w = (a, b) => (b ? Math.max(0, Math.min(100, (a / b) * 100)) : 0);
   const key = IM_BY === 'month' ? (q) => q.m : IM_BY === 'sales' ? (q) => q.sales : (q) => q.seg;
   const groups = [...new Set(xs.map(key))].map((k) => ({ k, ...add(xs.filter((q) => key(q) === k)) }));
   if (IM_BY === 'month') groups.sort((a, b) => monSort(b.k).localeCompare(monSort(a.k))); else groups.sort((a, b) => b.inv - a.inv);
   const max = Math.max(1, ...groups.map((g) => g.inv)), t = add(xs);
   const name = (k) => (IM_BY === 'month' ? monLabel(k) : IM_BY === 'sales' ? `<span title="${esc(k)}">${esc(shortName(k))}</span>` : esc(k));
+  const pkMark = (g) => (g.pk ? ` <span class="srcm ${g.pk >= g.n ? 'old' : 'mix'}" data-t="${g.pk >= g.n ? 'ทุกใบ' : fmt0(g.pk) + ' จาก ' + fmt0(g.n) + ' ใบ'}มาจากรายงาน PEAK (ไม่อยู่ในสมุดติดตามหนี้)">รายงาน PEAK${g.pk >= g.n ? '' : ' ' + pct(g.pk, g.n) + '%'}</span>` : '');
   const line = (g, lab, bar) => `<td>${lab}</td><td>${g.n}</td><td>${fmt0(g.inv)}</td><td>${fmt0(g.paid)}</td><td class="small">${pct(g.paid, g.inv)}%</td><td>${fmt0(g.inv - g.paid)}</td><td>${bar}</td>`;
   $('im-tab').innerHTML = groups.length ? `<table class="sum"><tr><th>${IM_BY === 'month' ? 'เดือนที่ออก INV' : IM_BY === 'sales' ? 'เซล' : 'กลุ่มลูกค้า'}</th><th>INV (ใบ)</th><th>ยอด INV</th><th>เงินเข้าแล้ว</th><th></th><th>รอเงินเข้า</th><th style="width:26%"></th></tr>
-    ${groups.map((g) => `<tr>${line(g, name(g.k), `<div class="pstk" style="width:${w(g.inv, max)}%"><i class="pc-p" style="width:${w(g.paid, g.inv)}%"></i><i class="pc-i" style="width:${w(g.inv - g.paid, g.inv)}%"></i></div>`)}</tr>`).join('')}
+    ${groups.map((g) => `<tr>${line(g, name(g.k) + (IM_BY === 'month' ? pkMark(g) : ''), `<div class="pstk" style="width:${w(g.inv, max)}%"><i class="pc-p" style="width:${w(g.paid, g.inv)}%"></i><i class="pc-i" style="width:${w(g.inv - g.paid, g.inv)}%"></i></div>`)}</tr>`).join('')}
     ${groups.length > 1 ? `<tr class="tot">${line(t, 'รวม', '')}</tr>` : ''}</table>
-    <div class="pleg"><span><i class="pc-p"></i>เงินเข้าแล้ว</span><span><i class="pc-i"></i>รอเงินเข้า</span></div>` : '<p class="small">ไม่มี INV ในช่วงนี้</p>';
+    <div class="pleg"><span><i class="pc-p"></i>เงินเข้าแล้ว</span><span><i class="pc-i"></i>รอเงินเข้า</span></div>${t.pk ? `<p class="small" style="margin-top:8px">INV ${fmt0(t.pk)} จาก ${fmt0(t.n)} ใบในช่วงนี้ไม่อยู่ในสมุดติดตามหนี้ จึงใช้ข้อมูลจากรายงาน PEAK: เงินเข้านับเฉพาะใบที่ PEAK ระบุว่า "รับชำระแล้ว" (จ่ายบางส่วนไม่ทราบ) ไม่มีชื่อเซล และกลุ่มลูกค้าเป็นการประมาณ</p>` : ''}` : '<p class="small">ไม่มี INV ในช่วงนี้</p>';
 }
 // ── PEAK reports (Excel) ────────────────────────────────────────────────────────────────────────────────────────────
 // An .xlsx is a zip of XML files. PEAK's report is one sheet of shared strings and numbers, so it is read here without
@@ -260,7 +261,7 @@ function renderChecks() {
   const c = D.checks;
   $('ck-card').hidden = !c;
   if (!c) return;
-  $('ck-hint').textContent = `เทียบ INV ที่ออกช่วง ${c.from} ถึง ${c.to} (ช่วงของรายงานที่อัปโหลดล่าสุด) · รายการด้านล่างคือจุดที่สองระบบไม่ตรงกัน ให้ฝ่ายบัญชีตรวจ`;
+  $('ck-hint').textContent = `เทียบ INV ที่ออกช่วง ${c.from} ถึง ${c.to} (ตรวจเฉพาะ INV ที่ออกตั้งแต่ปี 2026 ซึ่งสมุดติดตามหนี้เก็บครบ) · รายการด้านล่างคือจุดที่สองระบบไม่ตรงกัน ให้ฝ่ายบัญชีตรวจ`;
   const G = [
     ['peakOnly', 'อยู่ใน PEAK แต่ไม่อยู่ในหน้าตามหนี้', 'INV ยังใช้งานใน PEAK แต่ไม่มี (หรือถูกยกเลิก) ในหน้าตามหนี้ ถ้ายังไม่จ่าย อาจเป็นหนี้ที่ไม่มีใครตาม หรือเป็นใบที่ควร void ใน PEAK'],
     ['bookOnly', 'อยู่ในหน้าตามหนี้ แต่ไม่อยู่ในรายงาน PEAK', 'มักเป็นใบที่ถูก void ใน PEAK แล้ว แต่หน้าตามหนี้ยังนับอยู่ หรือเป็นใบร่างที่ยังไม่อนุมัติ'],

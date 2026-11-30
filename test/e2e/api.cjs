@@ -956,6 +956,11 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));
     d = await view(); const q4 = (d.pipeline || []).find((q) => q.qtNo === 'QO-20260300004'); ok(!has(d, 'noQt', 'IV-20260500094') && q4 && q4.inv === 8000 && q4.st === 'won', `the QT now counts the INV (capped at the QT total): ${q4 && [q4.inv, q4.st]}`);
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500093', qtNo: 'NONE' }); d = await view(); ok(s === 200 && !has(d, 'noQt', 'IV-20260500093'), '"no QT" takes the INV off that list');
+    // INVs from before the AR book was kept in full (2025): not a disagreement, but counted in the INV-by-month table
+    [s, j] = await call(ACCT, 'POST', '/api/invoice-requests', { action: 'peak_report', kind: 'inv', rows: [{ ...I2('IV-20250700001', '', 'รับชำระแล้ว', 7000), issue: '10/07/2025', until: '09/08/2025' }, { ...I2('IV-20250700002', '', 'เกินเวลารับชำระ', 3000), issue: '11/07/2025', until: '10/08/2025' }] });
+    d = await view(); const old = (d.invMonths || []).filter((x) => x.m === '07/2025');
+    ok(s === 200 && !has(d, 'peakOnly', 'IV-20250700001') && !has(d, 'noQt', 'IV-20250700001') && d.checks.from.slice(6) === '2026', 'a 2025 INV in the report is not listed for checking (' + d.checks.from + ')');
+    ok(old.reduce((t, x) => t + x.n, 0) === 2 && old.reduce((t, x) => t + x.pk, 0) === 2 && old.reduce((t, x) => t + x.inv, 0) === 10000 && old.reduce((t, x) => t + x.paid, 0) === 7000, 'and shows in the INV-by-month table from the report: 2 INVs, paid = the one PEAK calls paid');
     // verdict on a QT accepted long ago
     [s, j] = await fix(ACCT, { kind: 'qt_review', qtNo: 'QO-20200100001', as: 'open' }); d = await view(); let qv = (d.pipeline || []).find((q) => q.qtNo === 'QO-20200100001');
     ok(s === 200 && qv.st === 'open' && !qv.stale && qv.rv === 'open', 'accounting says it is still open → counted as open');

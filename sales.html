@@ -70,8 +70,7 @@ details.how{font-size:12.5px;color:var(--muted);margin-top:8px}details.how summa
   </div>
   <div class="card" id="im-card" hidden><h2>INV → เงินเข้า (ตามเดือนที่ออก INV)</h2>
     <p class="hint">INV ทุกใบที่ออกในเดือนนั้น ไม่ว่าจะมาจาก QT เดือนไหน แล้วดูว่าเก็บเงินได้แล้วเท่าไหร่ · ยอดก่อน VAT ไม่นับใบที่ยกเลิกหรือถูกแทน</p>
-    <div class="pctl"><label for="im-n" class="small">ย้อนหลัง</label><select id="im-n"><option value="12">12 เดือน</option><option value="24">24 เดือน</option><option value="36">36 เดือน</option></select><select id="im-g" aria-label="กลุ่มลูกค้า"></select>
-      <div class="seg" id="im-by" role="group" aria-label="แยกตาม"><button type="button" data-v="month" class="on">แยกตามเดือน</button><button type="button" data-v="sales">ตามเซล</button><button type="button" data-v="seg">ตามกลุ่มลูกค้า</button></div></div>
+    <p class="small" id="im-f" style="margin:8px 0 0"></p>
     <div class="wrap" id="im-tab" style="margin-top:12px"></div>
   </div>
   <div class="card" id="pipe-none" hidden><div class="empty">ยังไม่มีข้อมูล QT</div></div>
@@ -114,11 +113,13 @@ function renderPipe() {
     + ' แล้วดูว่า QT ชุดนั้นออก INV และเก็บเงินได้แล้วเท่าไหร่ · ทุกยอดเป็นยอดก่อน VAT เพื่อให้เทียบกันได้'
     + (fromPeak ? `<br>เกณฑ์: QT ที่ส่งซ้ำ (ลูกค้าเดียวกัน ยอดเท่ากัน ห่างกันไม่เกิน ${(D.rules || {}).dupDays || 30} วัน) นับใบเดียว · QT ที่ลูกค้ายอมรับแล้วแต่ไม่ออก INV เกิน ${(D.rules || {}).staleDays || 90} วันหลังวันหมดอายุ นับเป็นไม่ได้ปิด<br>กลุ่มลูกค้าของ QT ที่ยังไม่เคยออก INV ประมาณจากชื่อลูกค้าและชื่อสินค้า และไม่มีชื่อเซล (PEAK ไม่ได้ส่งมาในรายงาน)` : '<br>ยังไม่ได้อัปโหลดรายงานจาก PEAK จึงเห็นเฉพาะ QT ที่อยู่ในระบบ');
   const mk = (q) => q.date.slice(3), yr = (q) => q.date.slice(6);
-  const segs = [...new Set(every.map((q) => q.seg))].sort();
+  const segs = [...new Set([...every, ...(D.invMonths || [])].map((q) => q.seg))].sort();
   if (PIPE_G && !segs.includes(PIPE_G)) PIPE_G = '';
   $('pipe-g').innerHTML = '<option value="">ทุกกลุ่มลูกค้า</option>' + segs.map((g) => `<option${g === PIPE_G ? ' selected' : ''}>${esc(g)}</option>`).join('');
   const all = PIPE_G ? every.filter((q) => q.seg === PIPE_G) : every;
-  const years = [...new Set(every.map(yr))].sort().reverse(), months = [...new Set(every.map(mk))].sort((a, b) => monSort(b).localeCompare(monSort(a)));
+  // periods offered: every month that has a QT or an INV (the INV card below follows this filter)
+  const ims = (D.invMonths || []).filter((q) => q.n).map((q) => q.m);
+  const years = [...new Set([...every.map(yr), ...ims.map((k) => k.slice(3))])].sort().reverse(), months = [...new Set([...every.map(mk), ...ims])].sort((a, b) => monSort(b).localeCompare(monSort(a)));
   if (!PIPE_M || (PIPE_M !== 'all' && !years.includes(PIPE_M.slice(2)) && !months.includes(PIPE_M))) PIPE_M = 'y:' + years[0];
   const o = (v, t) => `<option value="${v}"${v === PIPE_M ? ' selected' : ''}>${t}</option>`;
   $('pipe-m').innerHTML = years.map((y) => o('y:' + y, 'ปี ' + y)).join('') + (years.length > 1 ? o('all', 'ทุกปี') : '') + `<optgroup label="รายเดือน">${months.map((m) => o(m, monLabel(m))).join('')}</optgroup>`;
@@ -136,7 +137,7 @@ function renderPipe() {
       <span><i class="dot src-p"></i><b>จากรายงาน PEAK ${fmt0(xs0.length - nApp)} ใบ</b> ยอดและสถานะถูกต้องตาม PEAK แต่กลุ่มลูกค้าเป็นการประมาณ และไม่มีชื่อเซลถ้ายังไม่ออก INV</span></div>
     <div class="src-n">${since ? `ระบบใหม่เริ่มใช้ <b>${esc(since)}</b> · QT ที่ออกก่อนวันนั้นมาจากรายงาน PEAK ทั้งหมด · QT หลังวันนั้นที่ยังออกใน PEAK โดยตรง (ไม่ผ่านระบบ) ก็นับเป็นข้อมูลจากรายงานเช่นกัน` : 'ยังไม่มี QT ที่ขอผ่านระบบใหม่ในช่วงนี้'}
       ${nApp ? `<label class="chk"><input type="checkbox" id="pipe-app"${PIPE_APP ? ' checked' : ''}> ดูเฉพาะ QT ที่ขอผ่านระบบใหม่</label>` : ''}</div></div>`;
-  const cb = $('pipe-app'); if (cb) cb.onchange = () => { PIPE_APP = cb.checked; renderPipe(); };
+  const cb = $('pipe-app'); if (cb) cb.onchange = () => { PIPE_APP = cb.checked; renderPipe(); renderInv(); };
   if (PIPE_APP && !nApp) PIPE_APP = false;
   const xs = PIPE_APP ? xs0.filter((q) => q.app) : xs0;
   const sumOf = (ys) => ys.reduce((a, q) => a + q.total, 0);
@@ -175,26 +176,23 @@ function renderPipe() {
   $('pipe-rows').innerHTML = ls.length ? `<table class="sum"><tr><th>QT</th><th style="text-align:left">ลูกค้า</th><th style="text-align:left">เซล</th><th>วันที่ออก</th><th>ยอด QT</th><th>ออก INV แล้ว</th><th>เงินเข้าแล้ว</th><th style="text-align:left">สถานะ</th>${D.canUpload ? '<th></th>' : ''}</tr>
     ${ls.slice(0, 100).map((q) => { const [lab, c] = st(q); return `<tr data-no="${esc(q.qtNo)}"><td class="mono">${q.link ? `<a class="doc" href="${esc(q.link)}" target="_blank" rel="noopener">${esc(q.qtNo)}</a>` : esc(q.qtNo)}</td><td style="text-align:left;white-space:normal">${esc(q.company)}</td><td style="text-align:left">${esc(shortName(q.sales))}</td><td>${esc(q.date)}</td><td>${fmt0(q.total)}</td><td>${fmt0(q.inv)}</td><td>${q.unk ? '<span class="small">ไม่ทราบ</span>' : fmt0(q.paid)}</td><td style="text-align:left"><span class="st ${c}">${lab}</span>${q.rv ? ' <span class="small">บัญชียืนยันแล้ว</span>' : ''}</td>${D.canUpload ? `<td class="ac">${q.stale ? `<div class="act">${B('qopen', 'ยังเปิดอยู่')}${B('qlost', 'ยืนยันว่าไม่ได้ปิด')}</div>` : q.rv ? `<div class="act">${B('qclear', 'ล้างผลตรวจ')}</div>` : ''}</td>` : ''}</tr>`; }).join('')}</table>${ls.length > 100 ? `<p class="small">แสดง 100 ใบที่ยอดสูงสุด จาก ${fmt0(ls.length)} ใบ เลือกเดือนหรือกลุ่มลูกค้าเพื่อดูให้แคบลง</p>` : ''}` : '<p class="small">ไม่มี QT ในเงื่อนไขนี้</p>';
 }
-$('pipe-m').onchange = (e) => { PIPE_M = e.target.value; renderPipe(); };
-$('pipe-g').onchange = (e) => { PIPE_G = e.target.value; renderPipe(); };
-$('pipe-x').onchange = (e) => { PIPE_X = Number(e.target.value); renderPipe(); };
-document.querySelectorAll('#pipe-by button').forEach((b) => b.onclick = () => { PIPE_BY = b.dataset.v; renderPipe(); });
+$('pipe-m').onchange = (e) => { PIPE_M = e.target.value; renderPipe(); renderInv(); };
+$('pipe-g').onchange = (e) => { PIPE_G = e.target.value; renderPipe(); renderInv(); };
+$('pipe-x').onchange = (e) => { PIPE_X = Number(e.target.value); renderPipe(); renderInv(); };
+document.querySelectorAll('#pipe-by button').forEach((b) => b.onclick = () => { PIPE_BY = b.dataset.v; renderPipe(); renderInv(); });
 document.querySelectorAll('#pipe-l button').forEach((b) => b.onclick = () => { PIPE_L = b.dataset.v; renderPipe(); });
 
 // ── INVs by the month they were issued → collected ─────────────────────────────────────────────────────────────
-let IM_N = 12, IM_BY = 'month', IM_G = '';
+// One set of filters for the page: this card follows the period, customer group and "แยกตาม" chosen on the QT card.
+const PERIOD = () => { const o = $('pipe-m').selectedOptions[0]; return o ? o.textContent : ''; };
 function renderInv() {
   const every = D.invMonths || [];
   $('im-card').hidden = !every.length;
   if (!every.length) return;
-  const segs = [...new Set(every.map((q) => q.seg))].sort();
-  if (IM_G && !segs.includes(IM_G)) IM_G = '';
-  $('im-g').innerHTML = '<option value="">ทุกกลุ่มลูกค้า</option>' + segs.map((g) => `<option${g === IM_G ? ' selected' : ''}>${esc(g)}</option>`).join('');
-  document.querySelectorAll('#im-by button').forEach((b) => b.classList.toggle('on', b.dataset.v === IM_BY));
-  // the last N calendar months, this month included
-  const now = new Date(), keep = new Set();
-  for (let i = 0; i < IM_N; i++) { const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 1)); keep.add(String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + d.getUTCFullYear()); }
-  const xs = every.filter((q) => keep.has(q.m) && (!IM_G || q.seg === IM_G));
+  const IM_BY = PIPE_BY, m = PIPE_M;
+  const inPeriod = (q) => !m || m === 'all' || (m.startsWith('y:') ? q.m.slice(3) === m.slice(2) : q.m === m);
+  const xs = every.filter((q) => inPeriod(q) && (!PIPE_G || q.seg === PIPE_G));
+  $('im-f').innerHTML = (D.pipeline || []).length ? `ใช้ตัวกรองเดียวกับด้านบน: INV ที่ออกใน <b>${esc(PERIOD())}</b> · <b>${esc(PIPE_G || 'ทุกกลุ่มลูกค้า')}</b>${PIPE_X || PIPE_APP ? ' · ตัวกรองขนาด QT และ "เฉพาะ QT ที่ขอผ่านระบบใหม่" ไม่มีผลกับตารางนี้ เพราะนับจาก INV ทุกใบ' : ''}` : '';
   const add = (ys) => ys.reduce((t, q) => ({ n: t.n + q.n, inv: t.inv + q.inv, paid: t.paid + q.paid }), { n: 0, inv: 0, paid: 0 });
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0), w = (a, b) => (b ? Math.max(0, Math.min(100, (a / b) * 100)) : 0);
   const key = IM_BY === 'month' ? (q) => q.m : IM_BY === 'sales' ? (q) => q.sales : (q) => q.seg;
@@ -208,9 +206,6 @@ function renderInv() {
     ${groups.length > 1 ? `<tr class="tot">${line(t, 'รวม', '')}</tr>` : ''}</table>
     <div class="pleg"><span><i class="pc-p"></i>เงินเข้าแล้ว</span><span><i class="pc-i"></i>รอเงินเข้า</span></div>` : '<p class="small">ไม่มี INV ในช่วงนี้</p>';
 }
-$('im-n').onchange = (e) => { IM_N = Number(e.target.value); renderInv(); };
-$('im-g').onchange = (e) => { IM_G = e.target.value; renderInv(); };
-document.querySelectorAll('#im-by button').forEach((b) => b.onclick = () => { IM_BY = b.dataset.v; renderInv(); });
 // ── PEAK reports (Excel) ────────────────────────────────────────────────────────────────────────────────────────────
 // An .xlsx is a zip of XML files. PEAK's report is one sheet of shared strings and numbers, so it is read here without
 // a library: unzip (DecompressionStream), then the two XML parts.

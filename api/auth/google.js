@@ -1,7 +1,7 @@
 // GET /api/auth/google?next=/path → redirect to Google sign-in (company accounts only).
 const crypto = require('crypto');
-const { STATE_COOKIE, cookieHeader, sendError, previewOrigin, selfOrigin, appOrigin } = require('../../lib/session');
-const { authUrl } = require('../../lib/oauth');
+const { STATE_COOKIE, cookieHeader, sendError, previewOrigin, selfOrigin, appOrigin } = require('../../lib/core/session');
+const { authUrl } = require('../../lib/core/oauth');
 
 function safeNext(v) {
   const s = String(v || '/');
@@ -15,7 +15,7 @@ function safeNext(v) {
 module.exports = async function handler(req, res) {
   try {
     const next = safeNext(req.query && req.query.next);
-    // On a Preview deployment: sign in on production, which sends the person back here (see lib/session.js).
+    // On a Preview deployment: sign in on production, which sends the person back here (see lib/core/session.js).
     const self = selfOrigin(req), app = appOrigin();
     if (app && self !== app && previewOrigin(self)) {
       res.setHeader('Cache-Control', 'no-store');

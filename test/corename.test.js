@@ -1,5 +1,5 @@
 const test = require('node:test'); const assert = require('node:assert');
-const { coreName } = require('../lib/peaksync')._test;
+const { coreName } = require('../lib/peak-check/peaksync')._test;
 test('same company with and without its legal form', () => {
   assert.strictEqual(coreName('บริษัท วันไทยอุตสาหกรรมการอาหาร จำกัด'), coreName('วันไทยอุตสาหกรรมการอาหาร'));
   assert.strictEqual(coreName('บริษัท เจริญโภคภัณฑ์อาหาร จำกัด (มหาชน)'), coreName('เจริญโภคภัณฑ์อาหาร'));
@@ -11,7 +11,7 @@ test('a real change of name is still a change', () => {
 });
 
 require('node:test')('customer type from the PEAK business unit when the document has no customer type', () => {
-  const { segOf } = require('../lib/peaksync')._test, a = require('node:assert');
+  const { segOf } = require('../lib/peak-check/peaksync')._test, a = require('node:assert');
   a.strictEqual(segOf({ G013: 'G013-00002' }, 'Others'), 'B2C');
   a.strictEqual(segOf({ G013: 'G013-00002' }, 'B2E'), '');
   a.strictEqual(segOf({ G013: 'G013-00005' }, 'B2C'), 'MaoMao');

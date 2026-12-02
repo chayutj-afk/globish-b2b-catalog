@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const ar = require('../lib/ar');
+const ar = require('../lib/documents/ar');
 
 const d = (s) => ar.parseDate(s);
 const we = (s) => ar.fmt(ar.weekEnd(d(s)));

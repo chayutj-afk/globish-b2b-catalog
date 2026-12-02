@@ -295,7 +295,7 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   // the old book (issued before 2026) is reported apart from the current receivables
   setPeak((p) => { p.invoices.push({ id: 'old24', code: 'IV-20240900099', status: 'Approve', issuedDate: '20240901', dueDate: '20241001', preTaxAmount: 1000, netAmount: 1070, remainAmount: 1070, taxStatus: 0, paidPayments: [] }); });
   {
-    const hubm = require('../../lib/hub'); process.env.HUB_MODE = 'mock'; process.env.HUB_MOCK_FILE = '/tmp/sales-desk-e2e/db.json';
+    const hubm = require('../../lib/core/hub'); process.env.HUB_MODE = 'mock'; process.env.HUB_MOCK_FILE = '/tmp/sales-desk-e2e/db.json';
     await hubm.appendRows('Invoices', [{ ivNo: 'IV-20240900099', issueDate: '01/09/2024', segment: 'B2B', company: 'ค้างเก่า 2024', taxId: '0105540000099', preVat: '1000', creditTermDays: '30', whtRate: '0', docStatus: 'Active', source: 'legacy' }]);
   }
   [s, j] = await call(COL, 'GET', '/api/invoice-requests?view=ar&brief=1'); const sOld = j.summary;
@@ -367,7 +367,7 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
     [s, j] = await call(NEWB, m, u, b); ok(s === 403, `pending user blocked: ${m} ${u} → ${s}`); }
   { const r = await fetch('http://localhost:3950/catalog', { redirect: 'manual', headers: { Cookie: require('./lib.cjs').ck(NEWB) } }); ok(r.status === 302 && r.headers.get('location') === '/', 'pending user: catalog sends them to the waiting page'); }
   [s, j] = await call(ACCT, 'PATCH', '/api/users', { email: NEWB, role: 'sales' }); ok(s === 403, 'accounting cannot activate (admin only)');
-  await require('../../lib/users'); // (row is made at sign-in; here the admin adds it)
+  await require('../../lib/users/users'); // (row is made at sign-in; here the admin adds it)
   [s, j] = await call(ADMIN, 'PATCH', '/api/users', { action: 'add_user', email: NEWB, name: 'Brand New', role: 'sales', team: 'b2c' }); ok(s === 200, 'admin activates by adding the person ' + (j.error || ''));
   [s, j] = await call(NEWB, 'GET', '/api/requests'); ok(s === 200 && j.requests.length === 0, 'activated: can use the app, sees only own requests');
   [s, j] = await call(ADMIN, 'PATCH', '/api/users', { email: NEWB, role: 'pending' }); ok(s === 200, 'admin can switch a person off again');
@@ -469,7 +469,7 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'qt_adopt', ivRequestId: tw[0], openingInvoiced: 0 });
   // the app is in the middle of creating the Draft for the first request when PEAK's event arrives
   setPeak((p) => { p.invoices.push({ id: 'ivRace', code: 'IV-20261100950', status: 'Draft', isVoid: 0, referenceCode: 'QO-20240700200', referenceId: 'qOld2', preTaxAmount: 17800, netAmount: 19046, issuedDate: '20261120', documentLink: 'https://doc.peakaccount.com/invoice?emi=ivRace', products: [] }); });
-  { const hubm = require('../../lib/hub'); process.env.HUB_MODE = 'mock'; process.env.HUB_MOCK_FILE = '/tmp/sales-desk-e2e/db.json';
+  { const hubm = require('../../lib/core/hub'); process.env.HUB_MODE = 'mock'; process.env.HUB_MOCK_FILE = '/tmp/sales-desk-e2e/db.json';
     await hubm.scope({ method: 'POST' }, async () => { const r = (await hubm.readTable('InvoiceRequests')).find((x) => x.ivRequestId === tw[0]); await hubm.updateRow('InvoiceRequests', r._row, { status: 'iv_creating' }); }); }
   [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((x) => x.id === 'ivRace')] }, eventType: 'Create' });
   ok(/draft: not matched/.test(j.results[0]) && ivr(tw[1]).status === 'new' && !ivr(tw[1]).peakIvId && ivr(tw[2]).status === 'new', 'Draft event does not attach to a sibling: ' + j.results[0]);
@@ -479,7 +479,7 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   ok(j.results[0] === 'ambiguous' && tw.every((x) => !ivr(x).peakIvNo), 'approved INV that fits three requests is left for accounting: ' + j.results[0]);
   // stuck request without a Draft id → accounting can put it back (after 2 minutes)
   [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { ivRequestId: tw[0], action: 'iv_reset' }); ok(s === 409 && /รอ 2 นาที/.test(j.error || ''), 'reset refused while the Draft may still be in the making');
-  { const hubm = require('../../lib/hub'); await hubm.scope({ method: 'POST' }, async () => { const r = (await hubm.readTable('InvoiceRequests')).find((x) => x.ivRequestId === tw[0]); await hubm.updateRow('InvoiceRequests', r._row, { updatedAt: '17/11/2026 08:00' }); }); }
+  { const hubm = require('../../lib/core/hub'); await hubm.scope({ method: 'POST' }, async () => { const r = (await hubm.readTable('InvoiceRequests')).find((x) => x.ivRequestId === tw[0]); await hubm.updateRow('InvoiceRequests', r._row, { updatedAt: '17/11/2026 08:00' }); }); }
   [s, j] = await call(BENZ, 'PATCH', '/api/invoice-requests', { ivRequestId: tw[0], action: 'iv_reset' }); ok(s === 403 || s === 404, 'sales cannot reset');
   [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { ivRequestId: tw[0], action: 'iv_reset' }); ok(s === 200 && ivr(tw[0]).status === 'new', 'stuck request back in the queue ' + (j.error || ''));
   // Draft made by the app is tied to its own request by id; its event changes nobody else

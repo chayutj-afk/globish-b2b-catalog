@@ -1,7 +1,7 @@
 // GET /api/auth/callback?code&state → verify the Google account, set the session cookie.
-const { STATE_COOKIE, parseCookies, domain, domainOk, issue, clearHeader, previewOrigin, handoffToken, readHandoff } = require('../../lib/session');
-const { profileFromCode } = require('../../lib/oauth');
-const users = require('../../lib/users');
+const { STATE_COOKIE, parseCookies, domain, domainOk, issue, clearHeader, previewOrigin, handoffToken, readHandoff } = require('../../lib/core/session');
+const { profileFromCode } = require('../../lib/core/oauth');
+const users = require('../../lib/users/users');
 
 function back(res, path, cookies) {
   res.setHeader('Set-Cookie', cookies);

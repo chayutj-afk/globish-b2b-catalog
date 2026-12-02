@@ -4,14 +4,14 @@
 //          to the Revenue Hub and, when PEAK_MODE is on, creates a Draft quotation in PEAK.
 
 const crypto = require('crypto');
-const { checkOrigin, sendError } = require('../lib/session');
-const { requireUser, can, visibility, docLinkFor } = require('../lib/users');
-const { priceItem, priceCustomKeyHS, priceService, priceSurcharge, vatIncluded, vatSplit } = require('../lib/pricing');
-const { validTaxId, normBranch } = require('../lib/taxid');
-const hub = require('../lib/hub');
-const peak = require('../lib/peak');
-const qtdraft = require('../lib/qtdraft');
-const { OPP_RE, MAX_OPP, normaliseOppId, oppList, oppAll } = require('../lib/crm');
+const { checkOrigin, sendError } = require('../lib/core/session');
+const { requireUser, can, visibility, docLinkFor } = require('../lib/users/users');
+const { priceItem, priceCustomKeyHS, priceService, priceSurcharge, vatIncluded, vatSplit } = require('../lib/catalog/pricing');
+const { validTaxId, normBranch } = require('../lib/core/taxid');
+const hub = require('../lib/core/hub');
+const peak = require('../lib/core/peak');
+const qtdraft = require('../lib/documents/qtdraft');
+const { OPP_RE, MAX_OPP, normaliseOppId, oppList, oppAll } = require('../lib/core/crm');
 
 const SEGMENTS = ['B2B', 'B2C', 'MaoMao', 'B2S', 'B2E', 'Others'];
 // The rules the old segments had (requests made before customer types came from PEAK, and tests).
@@ -38,7 +38,7 @@ function newId(now = new Date()) {
 
 function validate(b, type) {
   if (!b || typeof b !== 'object') throw bad('ข้อมูลคำขอไม่ถูกต้อง');
-  // Customer type = PEAK G012 (lib/types.js); older callers/tests pass the old segment rules.
+  // Customer type = PEAK G012 (lib/core/types.js); older callers/tests pass the old segment rules.
   type = type || LEGACY_TYPE(text(b.segment, 20));
   const r = {
     segment: text(b.segment, 20),
@@ -57,8 +57,8 @@ function validate(b, type) {
     customerEmail: text(b.customerEmail, 120),
     replaces: text(b.replaces, 40),
   };
-  // Customer not in PEAK yet: its details, created in PEAK when accounting approves (lib/newcontact.js).
-  const nc = !text(b.clientCode, 20) && b.newContact ? require('../lib/newcontact').clean(b.newContact) : null;
+  // Customer not in PEAK yet: its details, created in PEAK when accounting approves (lib/documents/newcontact.js).
+  const nc = !text(b.clientCode, 20) && b.newContact ? require('../lib/documents/newcontact').clean(b.newContact) : null;
   r.newContact = nc ? JSON.stringify(nc) : '';
   if (!type) throw bad('เลือกประเภทลูกค้า');
   r.segment = type.name;
@@ -106,7 +106,7 @@ function toYmdDisplay(s) {
 async function create(req, res, user) {
   checkOrigin(req);
   if (!can(user, 'request')) throw bad('ไม่มีสิทธิ์ขอเอกสาร', 403);
-  const type = await require('../lib/types').resolve(req.body && (req.body.customerType || req.body.segment));
+  const type = await require('../lib/core/types').resolve(req.body && (req.body.customerType || req.body.segment));
   const { r, items } = validate(req.body, type);
 
   // Rate limit, counted from the sheet so it holds across serverless instances.
@@ -152,7 +152,7 @@ async function create(req, res, user) {
     for (const it of items.filter((x) => x.kind === 'service' && x.peakDesc === undefined)) it.wh = wh.get(it.code.replace(/_.*$/, '')) || null;
   }
 
-  await require('../lib/templates').load(); // Product's wording for line descriptions (falls back to the built-in text)
+  await require('../lib/catalog/templates').load(); // Product's wording for line descriptions (falls back to the built-in text)
   const priced = items.map((it) => {
     const kind = it.kind || 'catalog';
     const lang = r.docLang;
@@ -193,7 +193,7 @@ async function create(req, res, user) {
   }
 
   // PEAK classification Sales picked on the form (G012 / G013 …), checked against PEAK's own items.
-  const picks = { ...(await require('../lib/classrules').cleanPicks(req.body && req.body.classPicks, await hub.readTable('Users').catch(() => [])) || {}), ...(type.code ? { G012: type.code } : {}) };
+  const picks = { ...(await require('../lib/core/classrules').cleanPicks(req.body && req.body.classPicks, await hub.readTable('Users').catch(() => [])) || {}), ...(type.code ? { G012: type.code } : {}) };
   const now = new Date();
   const request = {
     requestId: newId(now), createdAt: hub.sheetDateTime(now), requestedBy: user.email, salesName: user.name,
@@ -219,7 +219,7 @@ async function create(req, res, user) {
     discount: l.discount, listPrice: l.listPrice, salesNote: l.salesNote || '', qtDescription: '', freebie: l.freebie || '',
   })));
   await hub.log('catalog', 'request_created', request.requestId, `${user.email} · ${r.company} · ${total}${incl ? ` (incl. VAT ${totalInclVat})` : ''}${belowFloor ? ' · below catalog floor: ' + belowFloor : ''}`);
-  { const n = require('../lib/notify'); const fmt = (x) => Number(x || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
+  { const n = require('../lib/core/notify'); const fmt = (x) => Number(x || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
     await n.chat(`📝 ขอ QT ใหม่ · ${n.co(r.company)} · ${fmt(incl ? totalInclVat : total)} บาท · ${user.name || user.email}${belowFloor ? ' · ⚠️ ต่ำกว่า Catalog' : ''} · ${n.link('pend')}`).catch(() => {}); }
 
   res.status(200).json({ ok: true, requestId: request.requestId, status: request.status, peakQtNo: request.peakQtNo, total, totalInclVat, vatMode: request.vatMode, catalogTotal, belowFloor, lines: lines.length, message: peakNote });
@@ -260,9 +260,9 @@ async function list(req, res, user) {
     requests: mine.map(({ _row, _createdMs, _invoicedPreVat, _remainingPreVat, ...r0 }) => docLinkFor(user, 'QT', r0)).map((r) => ({ ...r,
       // AG empty (rows from before the VAT split): the segment decides.
       vatMode: r.vatMode || (vatIncluded(r.segment) ? 'incl' : 'excl'),
-      newContact: r.newContact && !r.clientCode ? require('../lib/newcontact').summary(require('../lib/newcontact').parse(r.newContact)) : '',
+      newContact: r.newContact && !r.clientCode ? require('../lib/documents/newcontact').summary(require('../lib/documents/newcontact').parse(r.newContact)) : '',
       // The details as the form takes them, so a sent-back request can be rebuilt without typing them again.
-      newContactData: r.newContact && !r.clientCode ? require('../lib/newcontact').toForm(require('../lib/newcontact').parse(r.newContact)) : undefined,
+      newContactData: r.newContact && !r.clientCode ? require('../lib/documents/newcontact').toForm(require('../lib/documents/newcontact').parse(r.newContact)) : undefined,
       totalInclVat: n(r.totalInclVat) || Math.round(n(r.totalPreVat) * 107) / 100,
       invoicedInclVat: Math.round((invoicedIncl[r.requestId] || 0) * 100) / 100,
       invoicedPreVat: Math.round((invoiced[r.requestId] || 0) * 100) / 100, lines: (byId[r.requestId] || []).map(({ _row: _, ...l }) => l) })),
@@ -292,8 +292,8 @@ async function qtLive(req, res, user) {
   if (!q) throw bad('ไม่พบ QT นี้ใน PEAK', 404);
   // Edited in PEAK without the app knowing: bring the request (totals, lines) up to date now.
   const sigBefore = row.qtSig, before = [row.totalPreVat, row.totalInclVat, row.segment].join('|');
-  await require('../lib/qtlines').refreshRequest(row, raw).catch(() => null);
-  await require('../lib/peaksync').syncQuotationClasses(row, raw).catch(() => false);
+  await require('../lib/documents/qtlines').refreshRequest(row, raw).catch(() => null);
+  await require('../lib/peak-check/peaksync').syncQuotationClasses(row, raw).catch(() => false);
   const moved = before !== [row.totalPreVat, row.totalInclVat, row.segment].join('|');
   res.status(200).json({ ok: true, qt: q, editedAt: row.qtEditedAt || '', changed: (!!sigBefore && row.qtSig !== sigBefore) || moved });
 }
@@ -376,7 +376,7 @@ async function update(req, res, user) {
   await hub.writeChecked('Requests', 'requestId', row, fields);
   await hub.log('catalog', `qt_${b.action}`, row.requestId, `${user.email}${note ? ' · ' + note : ''}`);
   // Tell the salesperson (tagged) when the request is sent back, or the QT is approved and ready to send out.
-  const notify = require('../lib/notify');
+  const notify = require('../lib/core/notify');
   if (b.action === 'reject') await notify.chat(`↩️ ตีกลับคำขอ QT · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'qt', q: row.requestId })}\nเหตุผล: ${notify.why(note)}`).catch(() => {});
   if (b.action === 'qt_approved') await notify.chat(`✅ QT ${row.peakQtNo} อนุมัติแล้ว ใช้ได้เลย · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'qt', q: row.peakQtNo })}`).catch(() => {});
   if (!makeNow) return res.status(200).json({ ok: true, status });
@@ -401,14 +401,14 @@ async function update(req, res, user) {
   res.status(200).json({ ok: true, status: out.status, peakQtNo: out.peakQtNo || '', message: out.peakNote });
 }
 
-module.exports = (req, res) => require('../lib/hub').scope(req, () => inner(req, res));
+module.exports = (req, res) => require('../lib/core/hub').scope(req, () => inner(req, res));
 async function inner(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const user = await requireUser(req);
     if (req.method === 'POST') return await create(req, res, user);
     if (req.method === 'GET' && req.query && req.query.view === 'qt-live') return await qtLive(req, res, user);
-    if (req.method === 'GET' && req.query && req.query.view === 'classes') return res.status(200).json({ ok: true, types: await require('../lib/types').list(), groups: await require('../lib/classrules').formGroups(await hub.readTable('Users').catch(() => [])) });
+    if (req.method === 'GET' && req.query && req.query.view === 'classes') return res.status(200).json({ ok: true, types: await require('../lib/core/types').list(), groups: await require('../lib/core/classrules').formGroups(await hub.readTable('Users').catch(() => [])) });
     if (req.method === 'GET') return await list(req, res, user);
     if (req.method === 'PATCH') return await update(req, res, user);
     res.status(405).json({ ok: false, error: 'Method not allowed' });

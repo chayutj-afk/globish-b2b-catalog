@@ -1,8 +1,8 @@
-// lib/qtdraft.js with a stubbed PEAK client: what the app sends and how it reads PEAK's answer.
+// lib/documents/qtdraft.js with a stubbed PEAK client: what the app sends and how it reads PEAK's answer.
 const test = require('node:test');
 const assert = require('node:assert');
-const peak = require('../lib/peak');
-const qtdraft = require('../lib/qtdraft');
+const peak = require('../lib/core/peak');
+const qtdraft = require('../lib/documents/qtdraft');
 
 function stub(over = {}) {
   const calls = { create: [], classify: [] };
@@ -85,7 +85,7 @@ test('customer not in PEAK + new-customer details → contact created first, the
 });
 
 test('new-customer details are checked', () => {
-  const nc = require('../lib/newcontact');
+  const nc = require('../lib/documents/newcontact');
   assert.throws(() => nc.clean({ type: 99 }), /ประเภทลูกค้า/);
   assert.throws(() => nc.clean({ type: 5, address: 'a', province: 'b', postCode: '10110' }), /คำนำหน้า/);
   assert.throws(() => nc.clean({ type: 2, address: 'a', province: 'b', postCode: '101' }), /5 หลัก/);
@@ -112,12 +112,12 @@ test('sales note + Claude API key → description written now, Draft made; contr
 });
 
 test('QT edited in PEAK → RequestLines qty / price / discount follow PEAK', async () => {
-  const hub = require('../lib/hub'); const writes = [];
+  const hub = require('../lib/core/hub'); const writes = [];
   const oRead = hub.readTable, oUpd = hub.updateRow;
   hub.readTable = async () => [{ _row: 7, requestId: 'REQ-1', line: '1', peakServiceCode: '5136', qty: '5', unitPrice: '14,500', discount: '0' }];
   hub.updateRow = async (t, r, f) => { writes.push([t, r, f]); };
   try {
-    const { syncFromPeak } = require('../lib/qtlines');
+    const { syncFromPeak } = require('../lib/documents/qtlines');
     const r = await syncFromPeak('REQ-1', { products: [{ productCode: '5136', quantity: 10, price: 15515, discount: 0 }] });
     assert.equal(r.changed, 1);
     assert.deepEqual(writes[0], ['RequestLines', 7, { qty: 10, unitPrice: 15515 }]);

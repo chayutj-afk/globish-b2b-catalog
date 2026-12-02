@@ -1,5 +1,5 @@
 const test = require('node:test'); const assert = require('node:assert');
-const { createCoded } = require('../lib/newcontact');
+const { createCoded } = require('../lib/documents/newcontact');
 const hubOf = (v) => { const s = { ...v }; return { s, getSetting: async (k) => s[k] ?? '', setSetting: async (k, x) => { s[k] = String(x); } }; };
 test('contact code by customer type, running number from Settings', async () => {
   const made = []; const peak = { createContact: async (b) => { made.push(b.code); return { id: 'x', code: b.code || 'V00009', name: b.name }; } };

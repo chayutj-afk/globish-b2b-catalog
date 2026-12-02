@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 process.env.AUTH_SECRET = 'x'.repeat(40);
 process.env.OPS_EMAILS = 'ops@globish.co.th';
-const s = require('../lib/session');
+const s = require('../lib/core/session');
 
 test('cookie round-trips and rejects tampering', () => {
   const { header } = s.issue('Sales@globish.co.th', 'Sales');
@@ -33,7 +33,7 @@ test('roles from the Users tab: new people wait for an admin, admins fixed, only
   process.env.HUB_MODE = 'mock';
   process.env.HUB_MOCK_FILE = path.join(os.tmpdir(), `users-test-${process.pid}.json`);
   fs.writeFileSync(process.env.HUB_MOCK_FILE, '{}');
-  const users = require('../lib/users');
+  const users = require('../lib/users/users');
   await users.touch('new.sales@globish.co.th', 'New');
   assert.equal(await users.roleOf('new.sales@globish.co.th'), 'pending');
   const admin = { email: 'finance@globish.co.th', admin: true };

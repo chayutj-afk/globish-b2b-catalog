@@ -5,10 +5,10 @@
 //   otherBranches = the rest. No PEAK API (PEAK_MODE off / PEAK down) → 503, the form lets Sales
 //   type the branch and accounting checks on approval.
 
-const { sendError } = require('../lib/session');
-const { requireUser } = require('../lib/users');
-const { normBranch } = require('../lib/taxid');
-const peak = require('../lib/peak');
+const { sendError } = require('../lib/core/session');
+const { requireUser } = require('../lib/users/users');
+const { normBranch } = require('../lib/core/taxid');
+const peak = require('../lib/core/peak');
 
 function split(all, branch) {
   const matches = branch ? all.filter((c) => c.branch === branch) : all;

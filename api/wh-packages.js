@@ -3,9 +3,9 @@
 // GET → { count, updatedAt } of the current tab.
 // Rebuilds the Revenue Hub "WHPackages" tab (only packages that are PEAK service codes): what each Whitehouse package includes, used to write the
 // customer-readable line descriptions on QT/INV. Sent from /import-wh (handed over by the Whitehouse tab).
-const { checkOrigin, sendError } = require('../lib/session');
-const { requireUser } = require('../lib/users');
-const hub = require('../lib/hub');
+const { checkOrigin, sendError } = require('../lib/core/session');
+const { requireUser } = require('../lib/users/users');
+const hub = require('../lib/core/hub');
 
 const MAX_ROWS = 20000;
 function cleanRows(list) {
@@ -24,7 +24,7 @@ function cleanRows(list) {
   return out;
 }
 
-module.exports = (req, res) => require('../lib/hub').scope(req, () => inner(req, res));
+module.exports = (req, res) => require('../lib/core/hub').scope(req, () => inner(req, res));
 async function inner(req, res) {
   try {
     if (req.method === 'GET') {

@@ -2,7 +2,7 @@
 // cookie; without one the visitor is sent to /signin.html. API routes check the session
 // themselves and answer 401 JSON, so they're excluded here.
 //
-// verify() mirrors lib/session.js (Node crypto) using Web Crypto; keep them in step.
+// verify() mirrors lib/core/session.js (Node crypto) using Web Crypto; keep them in step.
 
 export const config = {
   matcher: ['/((?!api/|signin\\.html|app\\.css|favicon\\.ico).*)'],

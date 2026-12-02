@@ -1,7 +1,7 @@
 process.env.HUB_MODE = 'mock'; process.env.HUB_MOCK_FILE = process.argv[2];
 const fs = require('fs');
 fs.writeFileSync(process.argv[2], JSON.stringify({ Components: [["Private Class","count","B2B-PVT"],["Discussion Class","count","B2B-DSC"],["GB+: AI","TRUE/0","B2B-GBAI"],["Workshop","count","B2B-WS"],["Master Class","count","B2B-MSTC"],["Coach surcharge","surcharge","B2B-SC-COACH"],["Travel surcharge","surcharge","B2B-SC-TRVL"]], SalesPerf: [['B2B-S001','Siraprapa (Bee)'],['B2B-S002','Kawinthida (Kookkai)'],['B2C-S003','Chattraya (Benz)']] }));
-const hub = require('../../lib/hub');
+const hub = require('../../lib/core/hub');
 (async () => {
   await hub.appendRows('Users', [
     { email: 'bee@globish.co.th', name: 'Siraprapa (Bee)', role: 'sales', team: 'b2b', salesPerf: 'B2B-S001' },

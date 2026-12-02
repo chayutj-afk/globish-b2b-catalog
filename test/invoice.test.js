@@ -50,20 +50,20 @@ test('already-invoiced amount ignores rejected requests', () => {
 });
 
 test('column-layout guard: live headers match, moved column is caught', () => {
-  const hub = require('../lib/hub');
+  const hub = require('../lib/core/hub');
   const live = ['Email', 'Name', 'Role (sales = Sales, lead = หัวหน้าเซล, op = บัญชี)', 'First login', 'Last login', 'Role changed by', 'Role changed at',
     'Team (b2b / b2c / both, ว่าง = both · b2c ไม่เห็น Catalog)', 'PEAK Sales Performance (G014 code, from Lists!K)', 'Extra permissions (comma list)', 'Google ID (for Chat mentions; filled at sign-in)'];
   assert.equal(hub.layoutProblem('Users', live), '');
   const moved = [...live]; moved.splice(2, 0, 'Phone');
   assert.match(hub.layoutProblem('Users', moved), /คอลัมน์ C/);
   assert.match(hub.layoutProblem('Users', live.slice(0, 10)), /คอลัมน์ K/, 'missing last column');
-  assert.equal(hub.layoutProblem('Requests', require('../lib/headers').Requests.map((h) => h.replace('WHT %', 'WHT % (หัก ณ ที่จ่าย: 0 = ไม่หัก)'))), '');
+  assert.equal(hub.layoutProblem('Requests', require('../lib/core/headers').Requests.map((h) => h.replace('WHT %', 'WHT % (หัก ณ ที่จ่าย: 0 = ไม่หัก)'))), '');
   // DescTemplates is optional and read-only (the app never writes it), so it has no header guard.
-  for (const t of Object.keys(hub.TABLES).filter((x) => x !== 'DescTemplates')) assert.equal(require('../lib/headers')[t].length, hub.TABLES[t].length, t);
+  for (const t of Object.keys(hub.TABLES).filter((x) => x !== 'DescTemplates')) assert.equal(require('../lib/core/headers')[t].length, hub.TABLES[t].length, t);
 });
 
 test('PEAK number/link checks catch wrong type and reuse', () => {
-  const p = require('../lib/peakdoc');
+  const p = require('../lib/documents/peakdoc');
   const invLink = 'https://doc.peakaccount.com/invoice?emi=MTE5MDU0&eti=MTE5ODE5NTEz';
   assert.match(p.checkDoc('RT', 'RT-2026111111', invLink), /ใบแจ้งหนี้/);
   assert.match(p.checkDoc('INV', 'QO-20261100023', ''), /ใบเสนอราคา/);

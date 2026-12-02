@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 process.env.ANTHROPIC_API_KEY = 'test';
-const d = require('../lib/describe');
+const d = require('../lib/catalog/describe');
 
 const reply = (text, stop = 'end_turn') => ({ ok: true, json: async () => ({ stop_reason: stop, content: [{ type: 'text', text }] }) });
 

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { build } = require('../lib/history');
+const { build } = require('../lib/documents/history');
 
 const data = () => ({
   users: [{ email: 'acc@globish.co.th', name: 'Ploy', role: 'op' }, { email: 's@globish.co.th', name: 'Benz', role: 'sales' }],

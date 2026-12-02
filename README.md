@@ -2,6 +2,22 @@
 
 ขอเอกสาร QT / INV สำหรับทุกกลุ่มลูกค้า (B2B, B2E, B2S, Others) และ B2B Standard Catalog (คำนวณราคา, Key H.S.)
 
+## Epic และโครงสร้างโค้ด
+
+ระบบแบ่งเป็น 6 epic ตามคนที่ใช้ เมนูซ้ายและหน้าแรกจัดกลุ่มตามนี้ โค้ดใน `lib/` แยกโฟลเดอร์ตาม epic
+
+| Epic | ใช้โดย | หน้า | API (entry) | lib/ |
+|---|---|---|---|---|
+| 1 เอกสารขายและตามหนี้ | Sales, บัญชี, ตามหนี้ | `request.html`, `ar.html` | `api/requests.js`, `api/invoice-requests.js`, `api/contacts.js` | `documents/` |
+| 2 ขอซื้อและเบิกคืน | พนักงานทุกคน, บัญชี | `pr.html` | `api/users.js?view=purchase` | `purchase/` |
+| 3 ผู้ใช้ | Admin | `users.html`, `signin.html` | `api/users.js`, `api/auth/*` | `users/` |
+| 4 ตรวจข้อมูลกับ PEAK | บัญชี | `recon.html` | `api/invoice-requests.js` (`peak_report`, `sales_fix`), `api/users.js?view=peak-hook` | `peak-check/` |
+| 5 ยอดขาย | Sales | `sales.html` | `api/invoice-requests.js?view=pipeline` | `sales/` |
+| 6 Product Catalog | Sales, Operation | `/catalog`, `import-wh.html` | `api/catalog.js`, `api/services.js`, `api/wh-packages.js`, `api/save-packages.js` | `catalog/` |
+
+ที่ใช้ร่วมกันทุก epic อยู่ใน `lib/core/` (Google Sheet `hub`, `headers`, `session`, `notify`, `drive`, PEAK API `peak`, การจัดประเภท PEAK `types` / `classrules`, `crm`, `taxid`)
+Vercel แผน Hobby ให้ deploy ได้ไม่เกิน 12 serverless functions (ไฟล์ใน `api/`): ฟีเจอร์ใหม่ให้เพิ่มเป็น `?view=` หรือ `action` ในไฟล์เดิม ไม่เพิ่มไฟล์ใหม่ใน `api/`
+
 ## หน้า
 
 - `/` เมนูหลังเข้าสู่ระบบ: "ขอเอกสาร" หรือ "B2B Catalog" (ทีมที่ไม่ใช้ Catalog เช่น telesales B2E ไม่ต้องเข้า Catalog)
@@ -50,7 +66,7 @@
 - `AUTH_SECRET` ใช้เซ็น cookie เปลี่ยนค่าแล้วทุกคนต้องเข้าสู่ระบบใหม่
 - `OPERATION_PASSWORD` ไม่ใช้แล้ว ลบออกจาก Vercel ได้
 - PEAK: `PEAK_CONNECT_ID` + `PEAK_PASSWORD` (PEAK ส่งให้ทางอีเมล finance@ สำหรับแอป "Globish Sales Desk"), `PEAK_USER_TOKEN` (สร้างใน PEAK → ตั้งค่า → เชื่อมต่อแอปพลิเคชันภายนอก ด้วย Application Code **ขณะล็อกอินเป็น user ของแอปเอง** เพราะสิทธิ์ของ API = สิทธิ์ของ user นั้น อย่าใช้ token ของแอป "Globish" เดิมปี 2021) แล้วตรวจด้วย `npm run peak-check -- <เลขผู้เสียภาษี>` (อ่านอย่างเดียว) ก่อนเปลี่ยน `PEAK_MODE` จาก `off`
-  - `lib/peak.js` สร้างเอกสารได้เฉพาะ **Draft** (QT และ INV จาก QT) ไม่มีคำสั่งอนุมัติ / void / สร้างผู้ติดต่อ ถ้าไม่ส่ง status PEAK จะอนุมัติให้ทันที โค้ดจึงบังคับ Draft ทุกครั้ง
+  - `lib/core/peak.js` สร้างเอกสารได้เฉพาะ **Draft** (QT และ INV จาก QT) ไม่มีคำสั่งอนุมัติ / void / สร้างผู้ติดต่อ ถ้าไม่ส่ง status PEAK จะอนุมัติให้ทันที โค้ดจึงบังคับ Draft ทุกครั้ง
   - โควตา API Own-Use 1,000 รายการ/เดือน ใช้ร่วมกันทั้งบัญชี PEAK (รวมแอปเดิม) ฟอร์มค้นข้อมูลจาก PeakContacts / PEAK Services ในชีต และเรียก PEAK เฉพาะตอนสร้างเอกสาร
 - `GCHAT_WEBHOOK_URL` (ไม่บังคับ) incoming webhook ของ Space ฝ่ายบัญชีใน Google Chat
 

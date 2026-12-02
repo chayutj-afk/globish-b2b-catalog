@@ -1,8 +1,8 @@
-// lib/ivdraft.js with a stubbed PEAK client.
+// lib/documents/ivdraft.js with a stubbed PEAK client.
 const test = require('node:test');
 const assert = require('node:assert');
-const peak = require('../lib/peak');
-const ivdraft = require('../lib/ivdraft');
+const peak = require('../lib/core/peak');
+const ivdraft = require('../lib/documents/ivdraft');
 
 const QT = { id: 'q1', code: 'QO-1', status: 'Approve', taxStatus: 0, preTaxAmount: 20000, netAmount: 21400,
   products: [{ productCode: 'S1', description: 'Pro 12 เดือน', quantity: 10, price: 1500, discount: 0, vatType: 3 }, { productCode: 'S2', description: 'Book', quantity: 10, price: 500, discount: 0, vatType: 3 }] };

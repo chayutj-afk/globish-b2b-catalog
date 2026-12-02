@@ -7,7 +7,7 @@
 // (usually 30-60 seconds), instead of the change only living inside one
 // person's browser tab.
 //
-// AUTH: requires a Google sign-in session (see lib/session.js) whose email is listed in
+// AUTH: requires a Google sign-in session (see lib/core/session.js) whose email is listed in
 // role Accountant / Admin (Users tab, set at /users). The old shared Operation password is gone.
 //
 // Required Environment Variables (set in Vercel → Project → Settings →
@@ -23,8 +23,8 @@
 // This file itself contains no secrets and is safe to commit to a public
 // repo.
 
-const { checkOrigin, sendError } = require('../lib/session');
-const { requireUser } = require('../lib/users');
+const { checkOrigin, sendError } = require('../lib/core/session');
+const { requireUser } = require('../lib/users/users');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {

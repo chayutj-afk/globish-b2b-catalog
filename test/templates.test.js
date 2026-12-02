@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const templates = require('../lib/templates');
-const p = require('../lib/pricing');
+const templates = require('../lib/catalog/templates');
+const p = require('../lib/catalog/pricing');
 
 test('templates: numbers come from the package, not from the wording', () => {
   templates._set({});

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const p = require('../lib/pricing');
-const peak = require('../lib/peak');
+const p = require('../lib/catalog/pricing');
+const peak = require('../lib/core/peak');
 
 test('every published package has a 16-slot Key H.S.', () => {
   for (const x of p.packages()) assert.ok(p.parseKeyHS(x.keyHS), x.id);
@@ -70,8 +70,8 @@ test('PEAK signature is HMAC-SHA1 hex of the UTC timestamp', () => {
   assert.match(peak.signature('20160830072630', 'abc'), /^[0-9a-f]{40}$/);
 });
 
-const { priceCustomKeyHS, priceService } = require('../lib/pricing');
-const { validTaxId, normBranch } = require('../lib/taxid');
+const { priceCustomKeyHS, priceService } = require('../lib/catalog/pricing');
+const { validTaxId, normBranch } = require('../lib/core/taxid');
 
 test('customized Key H.S.: full price on the hero line, supplements at 0', () => {
   const p = priceCustomKeyHS({ keyHS: 'Private Class-24-4-Native/24-4-HERO-6-12-TRUE-0-0-0-0-0-0-0-0-0-0', name: 'PTT custom', qty: 10, unitPrice: 20000, discount: '5%' });
@@ -106,7 +106,7 @@ test('hero component comes from the HERO slot, or Business Group Class', () => {
 });
 
 test('Whitehouse package lines get a customer-readable description from WHPackages', () => {
-  const { priceService, describeWh } = require('../lib/pricing');
+  const { priceService, describeWh } = require('../lib/catalog/pricing');
   const wh = { id: '3822', packageName: 'Essential Communication Development', product: 'Build Up', privateClass: '12', freeTalk: '3', discussion: '2', realwork: '0', months: '3', extras: 'MC' };
   const th = describeWh(wh, { title: 'Essential Communication Development', code: '3822' });
   assert.match(th, /^Essential Communication Development \(3822\)/);

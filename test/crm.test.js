@@ -1,7 +1,7 @@
 const test = require('node:test');
 const L = { students: 5, wantedIssueDate: '2026-11-20', creditTermDays: 30, originalDoc: 'unknown' };
 const assert = require('node:assert');
-const { normaliseOppId, OPP_RE } = require('../lib/crm');
+const { normaliseOppId, OPP_RE } = require('../lib/core/crm');
 const { validate } = require('../api/requests.js')._test;
 const inv = require('../api/invoice-requests.js')._test;
 
@@ -67,7 +67,7 @@ test('contact lookup splits PEAK contacts into this branch and the others', () =
 
 
 test('several Opportunity IDs on one document', () => {
-  const crm = require('../lib/crm');
+  const crm = require('../lib/core/crm');
   assert.equal(crm.normaliseOppId('crm-opp-2026-00001 , CRM-OPP-2026-00002\nhttps://crm/app/opportunity/CRM-OPP-2026-00001'), 'CRM-OPP-2026-00001, CRM-OPP-2026-00002');
   assert.deepEqual(crm.oppList(''), []);
   assert.equal(validate({ ...qt, opportunityId: 'CRM-OPP-2026-00001, CRM-LEAD-2026-00009' }).r.opportunityId, 'CRM-OPP-2026-00001, CRM-LEAD-2026-00009');

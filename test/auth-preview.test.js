@@ -3,7 +3,7 @@ const assert = require('node:assert');
 process.env.AUTH_SECRET = 'x'.repeat(40);
 process.env.APP_URL = 'https://globish-sales-desk.vercel.app';
 process.env.GOOGLE_CLIENT_ID = 'cid'; process.env.GOOGLE_CLIENT_SECRET = 'sec';
-const s = require('../lib/session');
+const s = require('../lib/core/session');
 const PREV = 'https://globish-b2b-catalog-git-feature-google-b72c21-chay-s-projects2.vercel.app';
 const fake = (host, query = {}, cookie = '') => {
   const res = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, writeHead(code, h) { this.code = code; Object.assign(this.headers, h); }, end() { this.ended = true; } };

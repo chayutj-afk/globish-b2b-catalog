@@ -9,7 +9,7 @@
 // 2. With a tax ID: one GET /Contacts?taxId=&branchCode= to prove the User Token works
 //    (1 call from the monthly API Own-Use quota).
 
-const peak = require('../lib/peak');
+const peak = require('../lib/core/peak');
 
 const mask = (s) => (s ? String(s).slice(0, 4) + '…' + String(s).slice(-4) : '(not set)');
 

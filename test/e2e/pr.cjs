@@ -1,6 +1,6 @@
 // Purchase requests and reimbursements (api/purchase.js) on the mock. Run after start.sh.
 const { call, ok, db, done } = require('./lib.cjs');
-const P = require('../../lib/purchase'), ar = require('../../lib/ar');
+const P = require('../../lib/purchase/purchase'), ar = require('../../lib/documents/ar');
 const ACCT = 'acct@globish.co.th', LEAD = 'lead@globish.co.th', STAFF = 'staff@globish.co.th', BEE = 'bee@globish.co.th';
 const go = (who, body) => call(who, 'POST', '/api/users?view=purchase', body);
 const img = { name: 'r.png', type: 'image/png', data: Buffer.from('fake-png').toString('base64') };

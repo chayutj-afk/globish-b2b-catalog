@@ -1,7 +1,7 @@
 process.env.AUTH_SECRET = 'qa-secret-qa-secret-qa-secret-qa-secret-1234';
 const fs = require('fs'); const R = '/tmp/sales-desk-e2e';
-const { sign } = require('../../lib/session');
-const T = require('../../lib/hub').TABLES;
+const { sign } = require('../../lib/core/session');
+const T = require('../../lib/core/hub').TABLES;
 const B = 'http://localhost:3950';
 const ck = (e) => 'gc_session=' + sign({ email: e, name: e.split('@')[0], exp: Date.now() + 3600e3 });
 const call = async (who, m, u, body, hdr = {}) => { const r = await fetch(B + u, { method: m, headers: { ...(who ? { Cookie: ck(who) } : {}), 'Content-Type': 'application/json', Origin: B, ...hdr }, body: body && JSON.stringify(body) }); return [r.status, await r.json().catch(() => ({}))]; };

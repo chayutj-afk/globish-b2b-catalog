@@ -5,7 +5,7 @@ process.env.PEAK_MODE = 'uat';
 process.env.PEAK_CONNECT_ID = 'cid';
 process.env.PEAK_PASSWORD = 'pw';
 process.env.PEAK_USER_TOKEN = 'ut';
-const peak = require('../lib/peak.js');
+const peak = require('../lib/core/peak.js');
 
 // Fake PEAK: a list of handlers, one per expected call. Records every request.
 function fakePeak(handlers) {

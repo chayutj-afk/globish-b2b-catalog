@@ -6,23 +6,23 @@
 //   PATCH { action: 'add_user', email, name, role, team, classItems? } → set someone up before their first sign-in
 //   GET ?fresh=1 → re-read PEAK classification items now (new Sales Performance item made in PEAK)
 //   PATCH { action: 'classes', group, mode: segment|seller|off, segments?: { B2B: item } } → how a PEAK classification group is picked
-const { checkOrigin, sendError } = require('../lib/session');
-const users = require('../lib/users');
+const { checkOrigin, sendError } = require('../lib/core/session');
+const users = require('../lib/users/users');
 
 // Classification groups from PEAK + how the app picks each one. Without the PEAK API the rules still show,
 // with the items the rules name (and the old Sales Performance list in Lists!K for sellers).
 async function classView(list) {
-  const cr = require('../lib/classrules');
+  const cr = require('../lib/core/classrules');
   const rules = await cr.load(list);
   let groups, live = true, error = '';
   try { groups = await cr.peakGroups(); }
   catch (e) {
     live = false; error = String(e.message).slice(0, 160);
-    const perf = await require('../lib/hub').readSalesPerf().catch(() => []);
+    const perf = await require('../lib/core/hub').readSalesPerf().catch(() => []);
     groups = Object.keys(rules).map((code) => ({ code, name: code === 'G014' ? 'Sales Performance' : code, items: code === 'G014' ? perf : [...new Set([...Object.values(rules[code].segments), ...Object.values(rules[code].users)])].map((c) => ({ code: c, name: c })) }));
   }
   groups = groups.map((g) => ({ ...g, mode: (rules[g.code] || {}).mode || 'off', segments: (rules[g.code] || {}).segments || {} }));
-  const types = await require('../lib/types').list();
+  const types = await require('../lib/core/types').list();
   return { rules, groups, live, error, segments: types.map((t) => t.name), types };
 }
 
@@ -30,77 +30,77 @@ async function classView(list) {
 async function nameFromPerf(email, items) {
   const code = items && items.G014;
   if (!code) return;
-  const g = (await require('../lib/classrules').peakGroups().catch(() => [])).find((x) => x.code === 'G014');
+  const g = (await require('../lib/core/classrules').peakGroups().catch(() => [])).find((x) => x.code === 'G014');
   const it = g && g.items.find((i) => i.code === code);
   if (it) await users.setName(email, it.name);
   // Imported INVs that PEAK files under this code now belong to this seller.
-  await require('../lib/peaksync').remapSeller(email, code).catch(() => {});
+  await require('../lib/peak-check/peaksync').remapSeller(email, code).catch(() => {});
 }
 
-module.exports = (req, res) => require('../lib/hub').scope(req, () => inner(req, res));
+module.exports = (req, res) => require('../lib/core/hub').scope(req, () => inner(req, res));
 async function inner(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const view = new URL(req.url, 'http://x').searchParams.get('view');
     // Purchase requests / reimbursements (pr.html): their own module, served here to stay within the function limit.
-    if (view === 'purchase') return await require('../lib/purchase-api').handle(req, res);
+    if (view === 'purchase') return await require('../lib/purchase/purchase-api').handle(req, res);
     // Daily data-health digest to Google Chat (Vercel cron, see vercel.json). Vercel sends
     // "Authorization: Bearer $CRON_SECRET" when CRON_SECRET is set on the project.
     if (view === 'health-cron') {
       const secret = process.env.CRON_SECRET;
       if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ ok: false });
-      const health = require('../lib/health');
+      const health = require('../lib/peak-check/health');
       const h = await health.collect();
       const text = health.digest(h);
-      const sent = text ? await require('../lib/notify').send(text, { room: 'finance' }) : { ok: true, skipped: 'all ok' };
+      const sent = text ? await require('../lib/core/notify').send(text, { room: 'finance' }) : { ok: true, skipped: 'all ok' };
       return res.status(200).json({ ok: true, bad: h.bad, warn: h.warn, sent });
     }
-    // PEAK webhook (no login; checked by its x-api-key header). See lib/peakhook.js.
-    if (view === 'peak-hook') return await require('../lib/peakhook').handle(req, res);
+    // PEAK webhook (no login; checked by its x-api-key header). See lib/peak-check/peakhook.js.
+    if (view === 'peak-hook') return await require('../lib/peak-check/peakhook').handle(req, res);
     const me = await users.requireUser(req);
 
     if (view === 'health') {
       if (!users.can(me, 'users') && !users.can(me, 'approve')) return res.status(403).json({ ok: false, error: 'เฉพาะผู้ดูแลหรือฝ่ายบัญชี' });
-      return res.status(200).json({ ok: true, ...(await require('../lib/health').collectCached(!!new URL(req.url, 'http://x').searchParams.get('fresh'))) });
+      return res.status(200).json({ ok: true, ...(await require('../lib/peak-check/health').collectCached(!!new URL(req.url, 'http://x').searchParams.get('fresh'))) });
     }
     if (!users.can(me, 'users')) return res.status(403).json({ ok: false, error: 'เฉพาะผู้ดูแลสิทธิ์' });
     if (req.method === 'GET') {
-      if (new URL(req.url, 'http://x').searchParams.get('fresh')) require('../lib/classrules').resetCache();
+      if (new URL(req.url, 'http://x').searchParams.get('fresh')) require('../lib/core/classrules').resetCache();
       const list = await users.list();
       const classes = await classView(list);
       for (const u of list) u.classItems = Object.fromEntries(Object.entries(classes.rules).filter(([, r]) => r.mode === 'seller').map(([g, r]) => [g, r.users[u.email.toLowerCase()] || '']));
-      return res.status(200).json({ ok: true, users: list, classes: { live: classes.live, error: classes.error, groups: classes.groups, segments: classes.segments, types: classes.types }, chat: require('../lib/notify').configured(), chatFinance: require('../lib/notify').configured('finance'), roles: users.ROLES.map((r) => ({ id: r, label: users.ROLE_LABEL[r], perms: users.ROLE_PERMS[r] })), perms: users.PERMS });
+      return res.status(200).json({ ok: true, users: list, classes: { live: classes.live, error: classes.error, groups: classes.groups, segments: classes.segments, types: classes.types }, chat: require('../lib/core/notify').configured(), chatFinance: require('../lib/core/notify').configured('finance'), roles: users.ROLES.map((r) => ({ id: r, label: users.ROLE_LABEL[r], perms: users.ROLE_PERMS[r] })), perms: users.PERMS });
     }
     if (req.method === 'PATCH') {
       checkOrigin(req);
       const b = req.body || {};
       if (b.action === 'test_chat') {
-        const n = require('../lib/notify');
+        const n = require('../lib/core/notify');
         const r = await n.send(`✅ ทดสอบการแจ้งเตือนจาก Globish Sales Desk โดย ${me.name || me.email} · ${await n.at(me.email, me.name)}`);
         // The finance room gets its own test line only when it has its own webhook.
         const f = n.configured('finance') === 'ok' ? await n.send(`✅ ทดสอบห้อง Finance (ผู้ใช้ใหม่รอเปิดสิทธิ์ + ปัญหาระบบ) โดย ${me.name || me.email}`, { room: 'finance' }) : null;
         return res.status(200).json({ ok: true, chat: r, finance: f });
       }
       if (b.action === 'test_peak') {
-        const r = await require('../lib/peak').testConnection(String(b.taxId || '').replace(/\D/g, '').slice(0, 13));
-        await require('../lib/hub').log('catalog', 'peak_test', '', `${me.email} · ${r.ok ? 'ok' : r.error}`).catch(() => {});
+        const r = await require('../lib/core/peak').testConnection(String(b.taxId || '').replace(/\D/g, '').slice(0, 13));
+        await require('../lib/core/hub').log('catalog', 'peak_test', '', `${me.email} · ${r.ok ? 'ok' : r.error}`).catch(() => {});
         return res.status(200).json({ ok: true, peak: r });
       }
       if (b.action === 'type') {
-        await require('../lib/types').save(String(b.code || ''), { vat: b.vat, kinds: b.kinds, opp: b.opp, svcGroups: b.svcGroups }, me.email);
+        await require('../lib/core/types').save(String(b.code || ''), { vat: b.vat, kinds: b.kinds, opp: b.opp, svcGroups: b.svcGroups }, me.email);
         return res.status(200).json({ ok: true });
       }
       if (b.action === 'classes') {
-        await require('../lib/classrules').saveGroup(String(b.group || ''), { mode: b.mode, segments: b.segments }, await users.list(), me.email);
+        await require('../lib/core/classrules').saveGroup(String(b.group || ''), { mode: b.mode, segments: b.segments }, await users.list(), me.email);
         return res.status(200).json({ ok: true });
       }
       if (b.action === 'add_user') {
         const email = await users.addUser(me, b);
-        if (b.classItems && typeof b.classItems === 'object') { await require('../lib/classrules').saveUser(email, b.classItems, await users.list(), me.email); await nameFromPerf(email, b.classItems); }
+        if (b.classItems && typeof b.classItems === 'object') { await require('../lib/core/classrules').saveUser(email, b.classItems, await users.list(), me.email); await nameFromPerf(email, b.classItems); }
         return res.status(200).json({ ok: true, email });
       }
       if (b.classItems && typeof b.classItems === 'object') {
-        await require('../lib/classrules').saveUser(String(b.email || '').toLowerCase(), b.classItems, await users.list(), me.email);
+        await require('../lib/core/classrules').saveUser(String(b.email || '').toLowerCase(), b.classItems, await users.list(), me.email);
         await nameFromPerf(b.email, b.classItems);
       }
       const access = { role: b.role, team: b.team, extra: b.extra };

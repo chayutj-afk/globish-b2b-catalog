@@ -3,10 +3,10 @@
 //   { ok, found, code, name, group, inactive }  — the form shows the PEAK name (read-only), so the
 //   name on the QT always comes from PEAK, not from what sales typed.
 
-const { sendError } = require('../lib/session');
-const { requireUser } = require('../lib/users');
-const hub = require('../lib/hub');
-const { describeWh, describeKeyHS, heroName } = require('../lib/pricing');
+const { sendError } = require('../lib/core/session');
+const { requireUser } = require('../lib/users/users');
+const hub = require('../lib/core/hub');
+const { describeWh, describeKeyHS, heroName } = require('../lib/catalog/pricing');
 
 let whCache = null; // { at, map } per instance, 5 min
 async function whPackages() {
@@ -15,7 +15,7 @@ async function whPackages() {
   return whCache.map;
 }
 
-module.exports = (req, res) => require('../lib/hub').scope(req, () => inner(req, res));
+module.exports = (req, res) => require('../lib/core/hub').scope(req, () => inner(req, res));
 async function inner(req, res) {
   try {
     if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'GET only' });
@@ -30,9 +30,9 @@ async function inner(req, res) {
     }
     // ?type=G012-00003 → the PEAK service groups that customer type picks from (e.g. B2S + Assessment).
     if (sp.get('type')) {
-      const t = (await require('../lib/types').list()).find((x) => x.code === sp.get('type'));
+      const t = (await require('../lib/core/types').list()).find((x) => x.code === sp.get('type'));
       if (!t || !t.svcGroups.length) return res.status(200).json({ ok: true, groups: [] });
-      const peak = require('../lib/peak');
+      const peak = require('../lib/core/peak');
       if (peak.mode() === 'off') return res.status(503).json({ ok: false, error: 'ยังไม่ได้เปิดการเชื่อมต่อ PEAK API' });
       return res.status(200).json({ ok: true, source: 'peak', groups: await peak.servicesForGroups(t.svcGroups) });
     }
@@ -40,7 +40,7 @@ async function inner(req, res) {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(code)) return res.status(400).json({ ok: false, error: 'รหัสไม่ถูกต้อง' });
     res.setHeader('Cache-Control', 'no-store');
     // The code is checked in PEAK itself; the name always comes from PEAK.
-    const peak = require('../lib/peak');
+    const peak = require('../lib/core/peak');
     if (peak.mode() === 'off') return res.status(503).json({ ok: false, error: 'ยังไม่ได้เปิดการเชื่อมต่อ PEAK API' });
     const s2 = await peak.getServiceByCode(code);
     const out = s2 ? { found: true, code: s2.code, name: s2.name, inactive: false, source: 'peak' } : { found: false, code: code.toUpperCase(), source: 'peak' };

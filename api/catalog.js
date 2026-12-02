@@ -3,8 +3,8 @@
 // (/2026B2BStandardCatalog.html) is redirected here by middleware.js.
 const fs = require('fs');
 const path = require('path');
-const { sendError } = require('../lib/session');
-const { requireUser } = require('../lib/users');
+const { sendError } = require('../lib/core/session');
+const { requireUser } = require('../lib/users/users');
 
 const FILE = path.join(process.cwd(), '2026B2BStandardCatalog.html');
 let html = null;

@@ -8,9 +8,9 @@
 //           (sales), or the original has been sent (Operation / accounting).
 
 const crypto = require('crypto');
-const { checkOrigin, sendError } = require('../lib/session');
-const { requireUser, can, visibility, docLinkFor } = require('../lib/users');
-const users = require('../lib/users');
+const { checkOrigin, sendError } = require('../lib/core/session');
+const { requireUser, can, visibility, docLinkFor } = require('../lib/users/users');
+const users = require('../lib/users/users');
 // Requests that no longer count (turned down, or their INV / receipt voided in PEAK).
 const DEAD = new Set(['rejected', 'iv_void', 'rt_void']);
 // Receipts of an INV paid in rounds. A receipt made for one round carries "รอบ <notice> · รับเงิน <amount>" in its note;
@@ -44,14 +44,14 @@ function rtPlan(a, rts, notices, noticeId) {
 // the app must never create another receipt for that money.
 const whOf = (n) => { const m = /^จ่ายผ่าน WH · Order (.+?) · ใบเสร็จ WH ([^·]+?)(?: ·|$)/.exec(String((n && n.note) || '')); return m ? { order: m[1].trim(), receipt: m[2].trim() } : null; };
 const rtNoAdd = (cur, no) => { const xs = String(cur || '').split(/\s*,\s*/).filter(Boolean); return xs.map((x) => x.toUpperCase()).includes(String(no).toUpperCase()) ? xs.join(', ') : [...xs, no].join(', '); };
-const hub = require('../lib/hub');
-const drive = require('../lib/drive');
-const notify = require('../lib/notify');
-const { OPP_ONLY_RE, OPP_RE, MAX_OPP, normaliseOppId, oppList, oppAll } = require('../lib/crm');
-const { validTaxId, normBranch } = require('../lib/taxid');
-const ar = require('../lib/ar');
-const peakdoc = require('../lib/peakdoc');
-const { vatIncluded, vatSplit } = require('../lib/pricing');
+const hub = require('../lib/core/hub');
+const drive = require('../lib/core/drive');
+const notify = require('../lib/core/notify');
+const { OPP_ONLY_RE, OPP_RE, MAX_OPP, normaliseOppId, oppList, oppAll } = require('../lib/core/crm');
+const { validTaxId, normBranch } = require('../lib/core/taxid');
+const ar = require('../lib/documents/ar');
+const peakdoc = require('../lib/documents/peakdoc');
+const { vatIncluded, vatSplit } = require('../lib/catalog/pricing');
 
 // Every PEAK number / link already recorded in the app, for the reuse check.
 async function docsInUse() {
@@ -215,8 +215,8 @@ async function create(req, res, user) {
     if (!['qt_approved', 'accepted', 'iv_requested', 'iv_issued'].includes(linked.status)) throw bad('QT นี้ยังไม่ได้อนุมัติใน PEAK ขอ INV ได้หลังฝ่ายบัญชีอนุมัติ QT แล้ว', 409);
     // PEAK API on: the QT may have been edited in PEAK since; balance checks below use its current totals.
     if (linked.peakQtId) {
-      const pk = require('../lib/peak');
-      if (pk.mode() !== 'off') { const pq = await pk.getQuotation(linked.peakQtId).catch(() => null); if (pq) await require('../lib/qtlines').refreshRequest(linked, pq).catch(() => null); }
+      const pk = require('../lib/core/peak');
+      if (pk.mode() !== 'off') { const pq = await pk.getQuotation(linked.peakQtId).catch(() => null); if (pq) await require('../lib/documents/qtlines').refreshRequest(linked, pq).catch(() => null); }
     }
     if (linked.peakQtNo && (await hub.readTable('EditRequests')).some((x) => x.docType === 'QT' && x.docNo === String(linked.peakQtNo).toUpperCase() && x.status === 'new')) {
       throw bad(`QT ${linked.peakQtNo} มีคำขอแก้ไขที่รอฝ่ายบัญชีอยู่ ขอ INV ได้หลังฝ่ายบัญชีแก้เสร็จ`, 409);
@@ -226,7 +226,7 @@ async function create(req, res, user) {
     r.segment = linked.segment || r.segment;
   }
   // Customer type (PEAK G012): the QT's own, or picked on the form for a QT outside the app.
-  const T = require('../lib/types');
+  const T = require('../lib/core/types');
   const ctype = linked ? ((await T.list()).find((t) => t.name === linked.segment) || { name: linked.segment, vat: vatIncluded(linked.segment) ? 'incl' : 'excl', opp: linked.segment !== 'B2S' })
     : await T.resolve(b.customerType || b.segment);
   r.segment = ctype.name;
@@ -319,7 +319,7 @@ async function adoptQt(req, res, user) {
   checkOrigin(req);
   if (!can(user, 'approve')) throw bad('เฉพาะฝ่ายบัญชี', 403);
   const b = req.body || {};
-  const peak = require('../lib/peak');
+  const peak = require('../lib/core/peak');
   const [ivs, reqs] = await Promise.all([hub.readTable('InvoiceRequests'), hub.readTable('Requests')]);
   const row = ivs.find((x) => x.ivRequestId === text(b.ivRequestId, 60));
   if (!row) throw bad('ไม่พบคำขอ INV นี้', 404);
@@ -366,7 +366,7 @@ async function adoptQt(req, res, user) {
   for (const x of same) await hub.updateRow('InvoiceRequests', x._row, { requestId, updatedAt: at });
   if (!have) {
     // Classification of the QT in PEAK (customer type, seller): best effort, the QT is usable without it.
-    try { const fresh = (await hub.readTable('Requests')).find((x) => x.requestId === requestId); await require('../lib/peaksync').syncQuotationClasses(fresh, q); } catch (e) { /* ignore */ }
+    try { const fresh = (await hub.readTable('Requests')).find((x) => x.requestId === requestId); await require('../lib/peak-check/peaksync').syncQuotationClasses(fresh, q); } catch (e) { /* ignore */ }
   }
   const left = round2(total - (have ? n0(have.openingInvoiced) : opening) - info.inApp - info.waiting);
   await hub.log('catalog', 'qt_adopt', requestId, `${user.email} · ${code} · ยอด QT ${money(total)} · ออกก่อนใช้ระบบ ${money(opening)} · ผูกคำขอ INV ${same.length} ใบ`);
@@ -423,7 +423,7 @@ async function update(req, res, user) {
   // iv_check: "approved in PEAK" → read the INV from PEAK (number, date, link) instead of typing it.
   if (b.action === 'iv_make' || b.action === 'iv_check') {
     if (!can(user, 'approve')) throw bad('ไม่มีสิทธิ์อนุมัติเอกสาร', 403);
-    const peak = require('../lib/peak');
+    const peak = require('../lib/core/peak');
     if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 409);
     const who = user.name || user.email;
     if (b.action === 'iv_make') {
@@ -436,7 +436,7 @@ async function update(req, res, user) {
       let out;
       let madeId = '';
       try {
-        out = (await require('../lib/ivdraft').createForIvRequest(row, qt, users, async (m) => {
+        out = (await require('../lib/documents/ivdraft').createForIvRequest(row, qt, users, async (m) => {
           madeId = m.peakIvId; await hub.updateRow('InvoiceRequests', row._row, { peakIvId: m.peakIvId, peakIvNo: m.peakIvNo });
         })).fields;
       }
@@ -510,8 +510,8 @@ async function update(req, res, user) {
       // Accounting issues the INV from the QT in PEAK; approving here needs the link to that INV.
       let link = text(b.peakDocLink, 500), fromPeak = null;
       // Only the number given: read the date, link and id of that INV from PEAK (read-only).
-      if (!link && require('../lib/peak').mode() !== 'off') {
-        const iv = await require('../lib/peak').findInvoiceByCode(ivNo);
+      if (!link && require('../lib/core/peak').mode() !== 'off') {
+        const iv = await require('../lib/core/peak').findInvoiceByCode(ivNo);
         if (!iv || Number(iv.isVoid) === 1 || /void/i.test(iv.status || '')) throw bad(`ไม่พบ INV ${ivNo} ใน PEAK (หรือถูก void แล้ว) ตรวจเลขอีกครั้ง`, 404);
         if (!/approve/i.test(iv.status || '')) throw bad(`INV ${ivNo} ใน PEAK ยังไม่อนุมัติ (สถานะ ${iv.status || '-'}) อนุมัติใน PEAK ก่อน`, 409);
         if (!iv.documentLink) throw bad(`PEAK ไม่ส่งลิงก์ของ INV ${ivNo} มา ใส่ลิงก์เองในช่อง "ใส่วันที่และลิงก์เอง"`);
@@ -543,7 +543,7 @@ async function update(req, res, user) {
 // Live PEAK only: put the file on the PEAK document too, so accounting sees it there (POST insertfile).
 // Never blocks the action: a failure goes to SyncLog + chat for accounting to attach by hand.
 async function attachToPeak(kind, transactionId, file, label) { // kind: quotation | invoice | receipt
-  const peak = require('../lib/peak');
+  const peak = require('../lib/core/peak');
   if (peak.mode() === 'off' || !transactionId || String(transactionId).startsWith('legacy:') || !file) return 'skipped';
   try {
     await peak.insertFile(kind, transactionId, { ...file, name: `${String(label).replace(/[^\w.\-ก-๙]/g, '_').slice(0, 60)}.${(file.name || '').split('.').pop() || 'pdf'}` });
@@ -702,10 +702,10 @@ function drillRows(all, today, key, events = cashEvents(all)) {
   return { rows, total: Math.round(rows.reduce((t, r) => t + (Number(r.amount) || 0), 0) * 100) / 100, basis: preVat ? 'prevat' : paid ? 'paid' : 'expected' };
 }
 
-// The "ยอดขาย" page: same people and same visibility as the AR page. The figures are built in lib/salespipe.js.
+// The "ยอดขาย" page: same people and same visibility as the AR page. The figures are built in lib/sales/salespipe.js.
 async function pipelineView(req, res, user) {
   if (!can(user, 'ar_view')) throw bad('ไม่มีสิทธิ์ดูหน้ายอดขาย', 403);
-  const sp = require('../lib/salespipe');
+  const sp = require('../lib/sales/salespipe'), rep = require('../lib/peak-check/reports');
   const rd = { cache: 20e3 };
   const [rows, reqs, pq, pi, sees] = await Promise.all([hub.readTable('Invoices', rd), hub.readTable('Requests', rd),
     hub.readTable('PeakQuotes', rd).catch(() => []), hub.readTable('PeakInvoices', rd).catch(() => []), arSees(user)]);
@@ -713,9 +713,9 @@ async function pipelineView(req, res, user) {
   const invs = rows.filter((r) => r.ivNo).map((r) => ({ ...ar.enrich(r, today), preVatN: ar.num(r.preVat) }));
   const canUpload = isOp(user) || can(user, 'users');
   res.status(200).json({ ok: true, pipeline: sp.pipeline({ reqs, invs, pq, pi, sees, today }), invMonths: sp.invoiceMonths(invs.filter(sees), today, { pi, known: invs, sees }),
-    reports: { qt: sp.reportInfo(pq, 'qtNo'), inv: sp.reportInfo(pi, 'ivNo') }, canUpload, rules: { staleDays: sp.STALE_DAYS, dupDays: sp.DUP_DAYS },
+    reports: { qt: rep.reportInfo(pq, 'qtNo'), inv: rep.reportInfo(pi, 'ivNo') }, canUpload, rules: { staleDays: sp.STALE_DAYS, dupDays: sp.DUP_DAYS },
     // PEAK's invoice report against the AR book: for the people who keep both (accounting, admins).
-    checks: canUpload ? sp.checks(invs, pi, pq) : undefined, appSince: sp.appSince(reqs) });
+    checks: canUpload ? require('../lib/peak-check/checks').checks(invs, pi, pq) : undefined, appSince: sp.appSince(reqs) });
 }
 
 // PEAK's quotation / invoice report (Excel), read in the browser and sent as rows: stored on the PeakQuotes / PeakInvoices
@@ -723,17 +723,17 @@ async function pipelineView(req, res, user) {
 async function peakReport(req, res, user) {
   checkOrigin(req);
   if (!(isOp(user) || can(user, 'users'))) throw bad('เฉพาะฝ่ายบัญชีหรือผู้ดูแลระบบ', 403);
-  const sp = require('../lib/salespipe');
+  const sp = require('../lib/sales/salespipe'), rep = require('../lib/peak-check/reports');
   const b = req.body || {}, kind = b.kind === 'qt' ? 'qt' : b.kind === 'inv' ? 'inv' : '';
   if (!kind) throw bad('ไม่รู้จักชนิดรายงาน');
   if (!Array.isArray(b.rows) || !b.rows.length) throw bad('ไม่พบรายการเอกสารในไฟล์');
   if (b.rows.length > 6000) throw bad('ไฟล์มีมากกว่า 6,000 รายการ แบ่งช่วงวันที่แล้วอัปโหลดทีละไฟล์');
   const at = hub.sheetDateTime(), table = kind === 'qt' ? 'PeakQuotes' : 'PeakInvoices';
   let rows;
-  try { rows = b.rows.map((r) => sp.reportRow(kind, r, at)); } catch (e) { throw bad(e.message); }
+  try { rows = b.rows.map((r) => rep.reportRow(kind, r, at)); } catch (e) { throw bad(e.message); }
   const drafts = rows.filter((r) => r.status === sp.DRAFT).length;
   // A failed read must not pass as an empty tab: the write below would drop the other years and every verdict.
-  const m = sp.mergeReport(kind, await hub.readTable(table), rows);
+  const m = rep.mergeReport(kind, await hub.readTable(table), rows);
   await hub.replaceTable(table, m.rows);
   await hub.log('catalog', 'peak_report', table, `${user.email} · ${rows.length} รายการ (ใหม่ ${m.added} · แทนที่ ${m.updated}) · รวม ${m.rows.length}`);
   res.status(200).json({ ok: true, kind, received: rows.length, added: m.added, updated: m.updated, total: m.rows.length, drafts,
@@ -751,7 +751,7 @@ async function peakReport(req, res, user) {
 async function salesFix(req, res, user) {
   checkOrigin(req);
   if (!(isOp(user) || can(user, 'users'))) throw bad('เฉพาะฝ่ายบัญชีหรือผู้ดูแลระบบ', 403);
-  const peak = require('../lib/peak'), ps = require('../lib/peaksync');
+  const peak = require('../lib/core/peak'), ps = require('../lib/peak-check/peaksync');
   const b = req.body || {}, kind = text(b.kind, 20), note = text(b.note, 300), at = hub.sheetDateTime(), who = user.name || user.email;
   const upNo = (v) => String(v || '').trim().toUpperCase();
   const live = () => { if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503); };
@@ -807,7 +807,7 @@ async function salesFix(req, res, user) {
     live();
     const iv = await peak.findInvoiceByCode(ivNo);
     if (!ps.isApproved(iv)) throw bad(`${ivNo} ไม่ใช่ใบที่อนุมัติอยู่ใน PEAK แล้ว (อาจถูก void) export รายงานใหม่แล้วอัปโหลดอีกครั้ง`, 409);
-    const sp = require('../lib/salespipe');
+    const sp = require('../lib/sales/salespipe');
     const issue = ar.parseDate(p.issueDate), due = ar.parseDate(p.dueDate), term = issue !== null && due !== null ? Math.max(0, Math.round((due - issue) / 86400e3)) : 30;
     // Seller and customer group from the QT's request when the app knows it; otherwise the group is estimated.
     const req0 = p.qtNo && upNo(p.qtNo) !== 'NONE' ? (await hub.readTable('Requests')).find((x) => upNo(x.peakQtNo) === upNo(p.qtNo)) : null;
@@ -890,7 +890,7 @@ async function arList(req, res, user) {
     wh: (() => { const xs = (rounds.get(String(r.ivNo).toUpperCase()) || []).filter((x) => x.wh).map((x) => ({ noticeId: x.noticeId, paidDate: x.paidDate, amount: x.amount, order: x.wh.order, receipt: x.wh.receipt, rt: x.rt || '' })); return xs.length ? xs : undefined; })() }));
   const canOwner = isOp(user) || can(user, 'team_view');
   const owners = canOwner ? (await users.list()).filter((u) => ['sales', 'lead'].includes(u.role)).map((u) => ({ email: u.email, name: u.name || u.email })) : [];
-  res.status(200).json({ ok: true, peakLive: require('../lib/peak').mode() !== 'off', summary: summarise(all, today, events), segments, seg, invoices: out, total: all.length, canOwner, owners,
+  res.status(200).json({ ok: true, peakLive: require('../lib/core/peak').mode() !== 'off', summary: summarise(all, today, events), segments, seg, invoices: out, total: all.length, canOwner, owners,
     lists: { docStatus: ar.DOC_STATUS, payMethods: ar.PAY_METHODS, channels: ar.CHANNELS, follow: ar.FOLLOW, remind: ar.REMIND, delay: ar.DELAY } });
 }
 
@@ -920,10 +920,10 @@ async function arOwner(req, res, user) {
 // edits / voids / classification, the same as the webhook does. For when the webhook missed something.
 // Read one INV (and its receipt) as they now are in PEAK and bring the AR row in line. Returns { changes, status }.
 async function refreshFromPeak(ivNo) {
-  const peak = require('../lib/peak');
+  const peak = require('../lib/core/peak');
   const row = (await hub.readTable('Invoices')).find((x) => x.ivNo === ivNo);
   if (!row) throw bad('ไม่พบ INV นี้ใน AR', 404);
-  const ps = require('../lib/peaksync');
+  const ps = require('../lib/peak-check/peaksync');
   let iv = row.peakIvId ? await peak.getInvoice(row.peakIvId) : await peak.findInvoiceByCode(row.ivNo);
   if (!iv) throw bad(`ไม่พบ ${row.ivNo} ใน PEAK`, 404);
   const pre = [];
@@ -955,7 +955,7 @@ async function refreshFromPeak(ivNo) {
 // "↻ อัปเดตจาก PEAK" on an AR row: applies edits / voids / classification, the same as the webhook does.
 async function arRefresh(req, res, user) {
   if (!isOp(user) && !can(user, 'approve')) throw bad('ไม่มีสิทธิ์', 403);
-  if (require('../lib/peak').mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503);
+  if (require('../lib/core/peak').mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503);
   const ivNo = text((req.body || {}).ivNo, 40);
   const out = await refreshFromPeak(ivNo);
   await hub.log('catalog', 'ar_refresh', ivNo, `${user.email} · ${out.changes.join(', ') || 'no change'}`);
@@ -968,7 +968,7 @@ async function arRefresh(req, res, user) {
 // Anything else is only reported, for accounting to decide.
 async function arPeakCheck(req, res, user) {
   if (!isOp(user) && !can(user, 'approve')) throw bad('ไม่มีสิทธิ์', 403);
-  const peak = require('../lib/peak'), ps = require('../lib/peaksync');
+  const peak = require('../lib/core/peak'), ps = require('../lib/peak-check/peaksync');
   if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503);
   const b = req.body || {};
   const nos = (Array.isArray(b.ivNos) ? b.ivNos : []).map((x) => text(x, 40)).filter(Boolean).slice(0, 6);
@@ -1047,7 +1047,7 @@ async function rtRowFromPeak(a, rt, user, rts, ivreqs) {
 // record its number (receipts issued in PEAK before the app, or outside it). Nothing is created in PEAK.
 async function rtFind(req, res, user) {
   if (!can(user, 'approve') && !isOp(user)) throw bad('ไม่มีสิทธิ์', 403);
-  const peak = require('../lib/peak');
+  const peak = require('../lib/core/peak');
   if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503);
   const nos = (Array.isArray((req.body || {}).ivNos) ? req.body.ivNos : []).map((x) => text(x, 40).toUpperCase()).filter(Boolean).slice(0, 6);
   if (!nos.length) throw bad('ไม่มีรายการให้ตรวจ');
@@ -1077,7 +1077,7 @@ async function arUpdate(req, res, user) {
   if ((req.body || {}).action === 'ar_reclass') {
     if (!can(user, 'users')) throw bad('เฉพาะผู้ดูแลสิทธิ์', 403);
     const b = req.body || {};
-    const out = await require('../lib/peaksync').reclassLegacy(b.kind === 'qt' ? 'qt' : 'inv', Math.max(0, Number(b.offset) || 0), Math.min(15, Math.max(1, Number(b.limit) || 10)));
+    const out = await require('../lib/peak-check/peaksync').reclassLegacy(b.kind === 'qt' ? 'qt' : 'inv', Math.max(0, Number(b.offset) || 0), Math.min(15, Math.max(1, Number(b.limit) || 10)));
     if (out.changed) await hub.log('catalog', 'legacy_reclass', b.kind || 'inv', `${user.email} · ${out.offset}+${out.done} changed ${out.changed}`);
     return res.status(200).json({ ok: true, ...out });
   }
@@ -1303,7 +1303,7 @@ async function updatePayNotice(req, res, user) {
   await hub.updateRow('Invoices', a._row, { ...(close ? { paidDate, ...ar.onPaid(a, paidDate) } : {}), paidAmount: total, paymentMethod: row.paymentMethod, ...(whtNew ? { whtRate: String(Number(wht) / 100) } : {}), ...(fee ? { bankFee: fees } : {}),
     note: [a.note, `${close ? 'รับเงิน' : 'รับเงินบางส่วน'}ตามที่ ${row.salesName || row.requestedBy} แจ้ง (${row.noticeId} · ${money(amount)}${fee ? ` + ค่าธรรมเนียมธนาคาร ${money(fee)}` : ''}) ยืนยันโดย ${who}`].filter(Boolean).join(' · ').slice(-500) });
   await hub.updateRow('PaymentNotices', row._row, { status: 'confirmed', paidDate, amount: round2(amount), accountNote: note, doneBy: who, updatedAt: at, ...(fee ? { bankFee: fee } : {}) });
-  if (a.peakIvId && require('../lib/peak').mode() !== 'off') {
+  if (a.peakIvId && require('../lib/core/peak').mode() !== 'off') {
     const slipFile = await drive.download(row.slipLink).catch(() => null);
     if (slipFile) await attachToPeak('invoice', a.peakIvId, slipFile, `PAYMENT_${row.ivNo}`);
   }
@@ -1373,9 +1373,9 @@ async function createReceipt(req, res, user) {
     docLang: text(b.docLang, 2).toUpperCase() || 'TH', note: text(b.note, 1000),
   };
   // Customer type (PEAK G012) + other PEAK classification picked on the form (e.g. Business Unit).
-  const ctype = await require('../lib/types').resolve(b.customerType || b.segment);
+  const ctype = await require('../lib/core/types').resolve(b.customerType || b.segment);
   r.segment = ctype.name;
-  const picks = { ...(await require('../lib/classrules').cleanPicks(b.classPicks, await hub.readTable('Users').catch(() => [])) || {}), G012: ctype.code };
+  const picks = { ...(await require('../lib/core/classrules').cleanPicks(b.classPicks, await hub.readTable('Users').catch(() => [])) || {}), G012: ctype.code };
   r.classPicks = JSON.stringify(picks);
   const whStudentNeeded = ctype.kinds.includes('service') && !ctype.prefix; // WH packages (B2C)
   if (!RT_KIND[r.docKind]) throw bad('เลือกประเภทเอกสาร (ในนามบริษัท / ในนามบุคคล)');
@@ -1474,7 +1474,7 @@ async function rtFromInv(req, res, user) {
 // confirmed (date, amount, the PEAK account the money went to). Accounting approves it in PEAK; then the
 // webhook or "อนุมัติใน PEAK แล้ว" (rt_check) finishes it like rt_from_inv.
 async function rtMake(req, res, user) {
-  const peak = require('../lib/peak');
+  const peak = require('../lib/core/peak');
   if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 409);
   const b = req.body || {};
   const ivNo = text(b.ivNo, 40).toUpperCase();
@@ -1554,7 +1554,7 @@ async function rtMake(req, res, user) {
   // and a receipt PEAK holds but the app does not know blocks the INV (PEAK refuses a second one).
   if (!adopted) {
     try {
-      if (qt) await require('../lib/qtdraft').classifyDoc(made.id, 103, qt, users);
+      if (qt) await require('../lib/documents/qtdraft').classifyDoc(made.id, 103, qt, users);
       const slip = notice ? await drive.download(notice.slipLink).catch(() => null) : null;
       if (slip) await attachToPeak('receipt', made.id, slip, `PAYMENT_${ivNo}`);
     } catch (e) { await hub.log('catalog', 'rt_after_failed', ivNo, String(e.message).slice(0, 200)).catch(() => {}); }
@@ -1613,7 +1613,7 @@ async function updateReceipt(req, res, user) {
   hub.checkSeen(row, text(b.seen, 80));
   const at = hub.sheetDateTime(); const who = user.name || user.email; const note = text(b.note, 500);
   if (b.action === 'rt_check') {
-    const peak = require('../lib/peak');
+    const peak = require('../lib/core/peak');
     if (row.status !== 'rt_draft' || !row.peakRtId) throw bad('ใบเสร็จนี้ไม่ได้รออนุมัติใน PEAK', 409);
     const d = await peak.getReceipt(row.peakRtId);
     if (!d) throw bad('ไม่พบใบเสร็จนี้ใน PEAK', 404);
@@ -1735,7 +1735,7 @@ async function updateEdit(req, res, user) {
         if (newLink) f.peakDocLink = newLink;
         if (newAmt !== null) { f.totalPreVat = newAmt; f.totalInclVat = vatSplit(newAmt, false).inclVat; }
         // PEAK API on and the same QT edited in place: take totals and lines straight from PEAK.
-        let pq = null; const peak = require('../lib/peak');
+        let pq = null; const peak = require('../lib/core/peak');
         if (peak.mode() !== 'off' && q.peakQtId && !(newNo && newNo !== q.peakQtNo)) pq = await peak.getQuotation(q.peakQtId).catch(() => null);
         if (pq && !(Number(pq.isVoid) === 1 || /void/i.test(pq.status || ''))) {
           const incl = q.vatMode ? q.vatMode === 'incl' : vatIncluded(q.segment);
@@ -1746,7 +1746,7 @@ async function updateEdit(req, res, user) {
           if (pq.documentLink) f.peakDocLink = pq.documentLink;
         }
         await hub.updateRow('Requests', q._row, f);
-        if (pq) await require('../lib/qtlines').syncFromPeak(q.requestId, pq).catch(() => null);
+        if (pq) await require('../lib/documents/qtlines').syncFromPeak(q.requestId, pq).catch(() => null);
       }
     } else if (row.docType === 'INV') {
       const iv = (await hub.readTable('InvoiceRequests')).find((x) => x.ivRequestId === row.refId);
@@ -1765,7 +1765,7 @@ async function updateEdit(req, res, user) {
           await hub.updateRow('Invoices', a._row, g);
           // Same number kept: accounting may have voided the INV and issued it again (new customer branch,
           // address…), which gives the document a new id and link in PEAK. Bring the row in line right away.
-          if (!(newNo && newNo !== row.docNo) && !newLink && require('../lib/peak').mode() !== 'off') {
+          if (!(newNo && newNo !== row.docNo) && !newLink && require('../lib/core/peak').mode() !== 'off') {
             try { const out = await refreshFromPeak(g.ivNo || a.ivNo); if (out.changes.length) await hub.log('catalog', 'edit_refresh', a.ivNo, out.changes.join(', ')); } catch (e) { await hub.log('catalog', 'edit_refresh_failed', a.ivNo, e.message).catch(() => {}); }
           }
         }
@@ -1803,7 +1803,7 @@ async function editReplaced(res, user, row, by, note, at, who) {
   if (by && ['Cancelled', 'Replaced'].includes(other.docStatus)) throw bad(`${by} ถูกยกเลิกไปแล้ว ใช้แทนไม่ได้`, 409);
   const a = invs.find((x) => (row.refId && x.ivRequestId === row.refId) || upNo(x) === String(row.docNo).toUpperCase());
   if (a && (a.paidDate || a.rtNo || Number(String(a.paidAmount || '').replace(/,/g, '')) > 0)) throw bad(`${row.docNo} มีการรับเงินหรือใบเสร็จแล้ว ยกเลิกจากตรงนี้ไม่ได้ จัดการใบเสร็จและการรับเงินก่อน`, 409);
-  const peak = require('../lib/peak'), ps = require('../lib/peaksync');
+  const peak = require('../lib/core/peak'), ps = require('../lib/peak-check/peaksync');
   if (peak.mode() !== 'off') {
     // A PEAK failure stops here: "could not ask" must never pass as "already voided".
     const iv = await (a && a.peakIvId ? peak.getInvoice(a.peakIvId) : peak.findInvoiceByCode(row.docNo));
@@ -1861,18 +1861,18 @@ async function list(req, res, user) {
   // Work log of the debt page (accounting / collectors / admin): follow-ups, commit dates, money in. Read only.
   if (req.query && req.query.view === 'arlog') {
     if (!isOp(user)) throw bad('ไม่มีสิทธิ์ดูประวัติการทำงาน', 403);
-    return res.status(200).json({ ok: true, ...(await require('../lib/arlog').load()) });
+    return res.status(200).json({ ok: true, ...(await require('../lib/documents/arlog').load()) });
   }
   // Approval history (accounting): every action from SyncLog joined to its request. Read only.
   if (req.query && req.query.view === 'history') {
     if (!can(user, 'approve') && !isOp(user)) throw bad('ไม่มีสิทธิ์ดูประวัติการอนุมัติ', 403);
-    return res.status(200).json({ ok: true, ...(await require('../lib/history').load()) });
+    return res.status(200).json({ ok: true, ...(await require('../lib/documents/history').load()) });
   }
   if (req.query && req.query.view === 'edits') return listEdits(req, res, user);
   if (req.query && req.query.view === 'payments') return listPayNotices(req, res, user);
   if (req.query && req.query.view === 'pay-methods') {
     if (!can(user, 'approve')) throw bad('ไม่มีสิทธิ์', 403);
-    const peak = require('../lib/peak');
+    const peak = require('../lib/core/peak');
     if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503);
     return res.status(200).json({ ok: true, methods: await peak.listPaymentMethods() });
   }
@@ -1899,7 +1899,7 @@ async function list(req, res, user) {
   res.status(200).json({ ok: true, uploads: drive.enabled(), requests: out.map((r) => docLinkFor(user, 'INV', r)) });
 }
 
-module.exports = (req, res) => require('../lib/hub').scope(req, () => inner(req, res));
+module.exports = (req, res) => require('../lib/core/hub').scope(req, () => inner(req, res));
 async function inner(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {

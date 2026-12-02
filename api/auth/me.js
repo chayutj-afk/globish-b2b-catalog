@@ -1,8 +1,8 @@
 // GET /api/auth/me → { ok, user: { email, name, role } } or 401.
-const { sendError } = require('../../lib/session');
-const { requireUser } = require('../../lib/users');
+const { sendError } = require('../../lib/core/session');
+const { requireUser } = require('../../lib/users/users');
 
-module.exports = (req, res) => require('../../lib/hub').scope(req, () => inner(req, res));
+module.exports = (req, res) => require('../../lib/core/hub').scope(req, () => inner(req, res));
 async function inner(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {

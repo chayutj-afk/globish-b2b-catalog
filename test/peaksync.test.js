@@ -1,13 +1,13 @@
-// lib/peaksync.js against the mock hub: edits / voids made in PEAK flow back into AR and the requests.
+// lib/peak-check/peaksync.js against the mock hub: edits / voids made in PEAK flow back into AR and the requests.
 const test = require('node:test');
 const assert = require('node:assert');
 const os = require('os'), path = require('path'), fs = require('fs');
 process.env.HUB_MODE = 'mock';
 process.env.HUB_MOCK_FILE = path.join(os.tmpdir(), `peaksync-${process.pid}.json`);
 fs.writeFileSync(process.env.HUB_MOCK_FILE, '{}');
-const hub = require('../lib/hub');
-const peak = require('../lib/peak');
-const ps = require('../lib/peaksync');
+const hub = require('../lib/core/hub');
+const peak = require('../lib/core/peak');
+const ps = require('../lib/peak-check/peaksync');
 peak.getClassifications = async () => ({ G013: 'G013-00001', G014: 'B2B-S002' });
 
 async function seed() {

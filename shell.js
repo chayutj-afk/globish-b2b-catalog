@@ -27,30 +27,38 @@
   const page = document.body.dataset.page || '';
   const onReq = page === 'request';
   // id = nav-* on the request page so its tab code can mark the active one.
+  // Grouped by epic (see the Epic Map doc): 1 documents · 2 purchase · 3 users · 4 PEAK check · 5 sales · 6 catalog.
+  // Each group starts with a divider; its caption shows on a wide screen when two or more of its items are open.
   const items = [
     { k: 'home', href: '/', label: 'หน้าแรก' },
-    { k: 'catalog', href: '/catalog', label: 'Catalog', gate: 'catalog' },
-    { sep: 1 },
+    { grp: 'documents', label: 'เอกสารขาย' },
     { k: 'qt', href: '/request#qt', label: 'ขอ QT', id: 'nav-qt', gate: 'request' },
     { k: 'inv', href: '/request#inv', label: 'ขอ INV', id: 'nav-inv', gate: 'request' },
     { k: 'rt', href: '/request#rt', label: 'ขอใบเสร็จ', id: 'nav-rt', gate: 'request' },
     { k: 'mine', href: '/request#mine', label: 'คำขอของฉัน', id: 'nav-mine', gate: 'mine' },
     { k: 'pend', href: '/request#pend', label: 'รออนุมัติ', id: 'nav-pend', gate: 'approve', badge: 'pend-count' },
     { k: 'ar', href: '/ar', label: 'ติดตามหนี้', gate: 'ar_view', badge: 'ar-pay-n' },
-    { k: 'sales', href: '/sales', label: 'ยอดขาย', gate: 'ar_view' },
-    { k: 'recon', href: '/recon', label: 'ตรวจข้อมูล', gate: 'approve' },
+    { grp: 'purchase', label: 'ขอซื้อ' },
     { k: 'pr', href: '/pr', label: 'ขอซื้อ / เบิกคืน', gate: 'pr' },
-    { sep: 1, gate: 'tools' },
+    { grp: 'users', label: 'ผู้ใช้' },
     { k: 'users', href: '/users', label: 'ผู้ใช้', gate: 'users' },
+    { grp: 'peak', label: 'PEAK' },
+    { k: 'recon', href: '/recon', label: 'ตรวจข้อมูล', gate: 'approve' },
+    { grp: 'sales', label: 'ยอดขาย' },
+    { k: 'sales', href: '/sales', label: 'ยอดขาย', gate: 'ar_view' },
+    { grp: 'catalog', label: 'สินค้า' },
+    { k: 'catalog', href: '/catalog', label: 'Catalog', gate: 'catalog' },
     { k: 'wh', href: '/import-wh', label: 'แพ็กเกจ WH', gate: 'import' },
   ];
   const rail = document.getElementById('rail');
   if (rail) {
     rail.setAttribute('aria-label', 'เมนู');
+    let grp = '';
     rail.innerHTML = '<a class="logo" href="/" title="Globish Sales Desk">G</a>' + items.map((it) => {
-      if (it.sep) return `<div class="sep" ${it.gate ? `data-gate="${it.gate}" hidden` : ''}></div>`;
+      if (it.grp) grp = it.grp;
+      if (it.grp) return `<div class="grp" data-grp="${it.grp}" hidden><span>${it.label}</span></div>`;
       const on = (it.k === page) || (onReq && (location.hash ? it.href === '/request' + location.hash : it.k === 'qt'));
-      return `<a class="ri${on ? ' on' : ''}" href="${onReq && it.k === 'catalog' ? '/catalog?return=request' : it.href}" ${onReq && it.k === 'catalog' ? 'data-keep="1"' : ''} ${it.id ? `id="${it.id}"` : ''} ${it.gate ? `data-gate="${it.gate}" hidden` : ''}>${svg(it.k)}<span>${it.label}</span>${it.badge ? `<span class="badge" id="${it.badge}" hidden></span>` : ''}</a>`;
+      return `<a class="ri${on ? ' on' : ''}" href="${onReq && it.k === 'catalog' ? '/catalog?return=request' : it.href}" ${onReq && it.k === 'catalog' ? 'data-keep="1"' : ''} ${it.id ? `id="${it.id}"` : ''} ${it.gate ? `data-gate="${it.gate}" hidden` : ''} ${it.k !== 'home' && grp ? `data-in="${grp}"` : ''}>${svg(it.k)}<span>${it.label}</span>${it.badge ? `<span class="badge" id="${it.badge}" hidden></span>` : ''}</a>`;
     }).join('') + `<a class="ri m-only" href="#" id="m-more" aria-expanded="false">${svg('more')}<span>เมนู</span></a>`;
     // Phone: the bottom bar keeps 4 main items for the person's role; the rest open from "เมนู".
     const more = document.getElementById('m-more');
@@ -85,17 +93,20 @@
     const me = document.getElementById('me'); if (me) me.textContent = u.email;
     // Signed in but no role yet: nothing works until an admin activates the account on /users.
     if (u.role === 'pending') {
-      document.querySelectorAll('#rail a.ri, #rail .sep').forEach((el) => { el.hidden = true; });
+      document.querySelectorAll('#rail a.ri, #rail .sep, #rail .grp').forEach((el) => { el.hidden = true; });
       const m = document.querySelector('main');
       if (m) m.innerHTML = '<div class="card" style="margin-top:16px;max-width:680px"><h2>รอผู้ดูแลระบบเปิดสิทธิ์</h2><p class="hint" style="margin:8px 0 0;line-height:1.8">บัญชี <b>' + String(u.email).replace(/[<>&"]/g, '') + '</b> เข้าสู่ระบบแล้ว แต่ยังใช้งานไม่ได้จนกว่าผู้ดูแลระบบจะกำหนด Role ให้<br>ระบบแจ้งผู้ดูแลแล้ว เมื่อเปิดสิทธิ์เสร็จ ให้รีเฟรชหน้านี้</p><p style="margin:14px 0 0"><button class="btn btn-p" type="button" onclick="location.reload()">↻ รีเฟรช</button></p></div>';
       document.title = 'รอเปิดสิทธิ์ · Globish Sales Desk'; const h = document.getElementById('page-title'); if (h) h.textContent = 'รอเปิดสิทธิ์';
       window.SHELL_PENDING = true;
       return u;
     }
-    // data-gate = a permission name (see lib/users.js PERMS); a few combined gates below.
+    // data-gate = a permission name (see lib/users/users.js PERMS); a few combined gates below.
     const P = new Set(u.perms || []);
     const extra = { op: P.has('approve'), admin: P.has('users'), mine: P.has('request') || P.has('team_view'), tools: P.has('users') || P.has('import'), tools2: P.has('users') || P.has('import') || P.has('approve') || P.has('ar_view') };
     document.querySelectorAll('[data-gate]').forEach((el) => { const g = el.dataset.gate; el.hidden = !(g in extra ? extra[g] : P.has(g)); });
+    // Epic groups: a divider before each group with an open item, its caption only when it holds two or more; a home-page section when any tile is.
+    document.querySelectorAll('#rail .grp').forEach((g) => { const n = document.querySelectorAll(`#rail a.ri[data-in="${g.dataset.grp}"]:not([hidden])`).length; g.hidden = !n; g.classList.toggle('one', n < 2); });
+    document.querySelectorAll('section.epic').forEach((sec) => { const n = sec.querySelectorAll('a.tile:not([hidden])').length; sec.hidden = !n; sec.dataset.n = Math.min(3, n); sec.style.setProperty('--n', Math.min(3, n)); });
     const main = P.has('approve') ? ['home', 'pend', 'ar', 'mine'] : P.has('ar_view') && !P.has('request') ? ['home', 'ar', 'catalog', 'mine'] : !P.has('request') && P.has('pr') ? ['home', 'pr'] : ['home', 'qt', 'inv', 'mine'];
     document.querySelectorAll('#rail a.ri:not(#m-more)').forEach((a) => {
       const k = (a.getAttribute('href') || '').replace(/^\/request#/, '').replace(/^\/$/, 'home').replace(/^\/(catalog).*/, '$1').replace(/^\//, '');

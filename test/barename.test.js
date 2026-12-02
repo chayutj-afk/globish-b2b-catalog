@@ -1,5 +1,5 @@
 const test = require('node:test'); const assert = require('node:assert');
-const { bareName } = require('../lib/newcontact');
+const { bareName } = require('../lib/documents/newcontact');
 test('legal form and head-office words are not sent to PEAK (it prints them from the type)', () => {
   assert.strictEqual(bareName('บริษัทบริหารสินทรัพย์ กรุงเทพพาณิชย์ จำกัด (มหาชน) สำนักงานใหญ่', 3), 'บริหารสินทรัพย์ กรุงเทพพาณิชย์');
   assert.strictEqual(bareName('บริษัท บริหารสินทรัพย์ กรุงเทพพาณิชย์ จำกัด (มหาชน)', 3), 'บริหารสินทรัพย์ กรุงเทพพาณิชย์');

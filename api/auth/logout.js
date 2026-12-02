@@ -1,5 +1,5 @@
 // POST /api/auth/logout → clears the session cookie.
-const { clearHeader, checkOrigin, sendError } = require('../../lib/session');
+const { clearHeader, checkOrigin, sendError } = require('../../lib/core/session');
 
 module.exports = async function handler(req, res) {
   try {

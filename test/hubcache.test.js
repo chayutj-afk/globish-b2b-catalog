@@ -10,8 +10,8 @@ test('sheet reads: shared for GET requests, fresh for writes, retried on 429', a
   const orig = mod.exports;
   const Stub = class { async request(o) { calls.push(`${o.method} ${decodeURIComponent(o.url.split('/spreadsheets/sheet')[1])}`); if (fail429 > 0) { fail429--; const e = new Error('Quota exceeded'); e.response = { status: 429 }; throw e; } await new Promise((r) => setTimeout(r, 5)); const n = (o.url.match(/ranges=/g) || []).length; return { data: { values: [['a@globish.co.th', 'A']], valueRanges: Array.from({ length: n }, () => ({ values: [['a@globish.co.th', 'A']] })) } }; } };
   mod.exports = { JWT: Stub };
-  delete require.cache[require.resolve('../lib/hub')];
-  const hub = require('../lib/hub');
+  delete require.cache[require.resolve('../lib/core/hub')];
+  const hub = require('../lib/core/hub');
   const get = { method: 'GET', headers: {} };
   try {
     // six parallel calls of one page load → one read
@@ -38,5 +38,5 @@ test('sheet reads: shared for GET requests, fresh for writes, retried on 429', a
     fail429 = 1; const t = Date.now();
     const rows = await hub.scope({ method: 'POST', headers: {} }, () => hub.readTable('Users'));
     assert.equal(rows.length, 1); assert.equal(calls.length, 7); assert.ok(Date.now() - t >= 1900, 'waited before the retry');
-  } finally { mod.exports = orig; if (prevMode) process.env.HUB_MODE = prevMode; delete require.cache[require.resolve('../lib/hub')]; }
+  } finally { mod.exports = orig; if (prevMode) process.env.HUB_MODE = prevMode; delete require.cache[require.resolve('../lib/core/hub')]; }
 });

@@ -59,9 +59,6 @@
     },
     "api/requests.js": {
       "maxDuration": 60
-    },
-    "api/purchase.js": {
-      "maxDuration": 30
     }
   },
   "crons": [

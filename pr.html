@@ -149,7 +149,7 @@ const who = (e) => esc(String(e || '').split('@')[0]);
 function readB64(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('อ่านไฟล์ไม่ได้')); r.readAsDataURL(file); }); }
 async function fileOf(id) { const f = $(id).files[0]; if (!f) return null; if (f.size > 3 * 1024 * 1024) throw new Error(`ไฟล์ ${f.name} ใหญ่เกิน 3 MB`); return { name: f.name, type: f.type || (/\.pdf$/i.test(f.name) ? 'application/pdf' : 'image/jpeg'), data: await readB64(f) }; }
 async function post(body) {
-  const r = await fetch('/api/purchase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch('/api/users?view=purchase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const d = await r.json().catch(() => null);
   if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
   return d;
@@ -398,7 +398,7 @@ $('s-save').onclick = async () => {
 // ── Load ──────────────────────────────────────────────────────────────────
 async function load() {
   try {
-    const r = await fetch('/api/purchase', { cache: 'no-store' });
+    const r = await fetch('/api/users?view=purchase', { cache: 'no-store' });
     if (r.status === 401) { location.href = '/signin.html?next=/pr'; return; }
     const d = await r.json().catch(() => null);
     if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);

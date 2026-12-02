@@ -2,7 +2,7 @@
 const { call, ok, db, done } = require('./lib.cjs');
 const P = require('../../lib/purchase'), ar = require('../../lib/ar');
 const ACCT = 'acct@globish.co.th', LEAD = 'lead@globish.co.th', STAFF = 'staff@globish.co.th', BEE = 'bee@globish.co.th';
-const go = (who, body) => call(who, 'POST', '/api/purchase', body);
+const go = (who, body) => call(who, 'POST', '/api/users?view=purchase', body);
 const img = { name: 'r.png', type: 'image/png', data: Buffer.from('fake-png').toString('base64') };
 const today = () => { const t = new Date(Date.now() + 7 * 3600e3); return t.toISOString().slice(0, 10); };
 (async () => {
@@ -16,8 +16,8 @@ const today = () => { const t = new Date(Date.now() + 7 * 3600e3); return t.toIS
     categories: [{ department: '', category: 'Office supplies' }, { department: 'Marketing', category: 'Ads' }, { department: 'People', category: 'Training' }] });
   ok(s === 200 && j.departments === 3 && j.categories === 3, 'accounting saves departments, heads and categories');
   // access
-  [s, j] = await call('nobody@globish.co.th', 'GET', '/api/purchase'); ok(s === 403, 'a person waiting for a role cannot open it (' + s + ')');
-  [s, j] = await call(STAFF, 'GET', '/api/purchase'); ok(s === 200 && j.me.canRequest && !j.me.acct && j.setup.departments.length === 3 && j.setup.round && j.setup.round.pay, 'staff role opens the page and sees the setup and the next pay round ' + JSON.stringify(j.setup && j.setup.round));
+  [s, j] = await call('nobody@globish.co.th', 'GET', '/api/users?view=purchase'); ok(s === 403, 'a person waiting for a role cannot open it (' + s + ')');
+  [s, j] = await call(STAFF, 'GET', '/api/users?view=purchase'); ok(s === 200 && j.me.canRequest && !j.me.acct && j.setup.departments.length === 3 && j.setup.round && j.setup.round.pay, 'staff role opens the page and sees the setup and the next pay round ' + JSON.stringify(j.setup && j.setup.round));
   // create: validation
   const base = { action: 'pr_create', department: 'Marketing', businessUnit: 'B2B', budgetCategory: 'Ads', item: 'ไมค์ 2 ตัว', amount: '1,500' };
   [s, j] = await go(STAFF, { ...base, budgetCategory: 'Training' }); ok(s === 400 && /หมวดงบ/.test(j.error), 'a category of another department is refused');
@@ -33,8 +33,8 @@ const today = () => { const t = new Date(Date.now() + 7 * 3600e3); return t.toIS
   [s, j] = await go(BEE, { action: 'pr_manager', prNo: pr1, decision: 'approve' }); ok(s === 403, 'someone who is not the head cannot approve');
   [s, j] = await go(ACCT, { action: 'pr_acct', prNo: pr1, decision: 'approve' }); ok(s === 409, 'accounting cannot approve before the head');
   [s, j] = await go(STAFF, { action: 'rb_create', prNo: pr1, receiptDate: today(), vendor: 'ร้าน A', docType: P.DOC_TYPES[0], amount: 100, file: img }); ok(s === 409 && /ยังไม่ได้รับอนุมัติ/.test(j.error), 'no reimbursement before the PR is approved');
-  [s, j] = await call(LEAD, 'GET', '/api/purchase'); ok(s === 200 && j.me.manages.includes('Marketing') && j.prs.some((x) => x.prNo === pr1), 'the head sees the PR of their department');
-  [s, j] = await call(BEE, 'GET', '/api/purchase'); ok(s === 200 && !j.prs.some((x) => x.prNo === pr1), 'another salesperson does not see it');
+  [s, j] = await call(LEAD, 'GET', '/api/users?view=purchase'); ok(s === 200 && j.me.manages.includes('Marketing') && j.prs.some((x) => x.prNo === pr1), 'the head sees the PR of their department');
+  [s, j] = await call(BEE, 'GET', '/api/users?view=purchase'); ok(s === 200 && !j.prs.some((x) => x.prNo === pr1), 'another salesperson does not see it');
   [s, j] = await go(LEAD, { action: 'pr_manager', prNo: pr1, decision: 'reject' }); ok(s === 400, 'rejecting needs a reason');
   [s, j] = await go(LEAD, { action: 'pr_manager', prNo: pr1, decision: 'approve', budgetCategory: 'Office supplies', note: 'ใช้งบสำนักงาน' }); ok(s === 200 && j.status === 'wait_acct', 'the head approves ' + (j.error || ''));
   row = db().PurchaseRequests.find((x) => x.prNo === pr1); ok(row.budgetCategory === 'Office supplies' && row.managerBy === LEAD, 'and may change the budget category');

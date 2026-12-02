@@ -42,6 +42,8 @@ async function inner(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const view = new URL(req.url, 'http://x').searchParams.get('view');
+    // Purchase requests / reimbursements (pr.html): their own module, served here to stay within the function limit.
+    if (view === 'purchase') return await require('../lib/purchase-api').handle(req, res);
     // Daily data-health digest to Google Chat (Vercel cron, see vercel.json). Vercel sends
     // "Authorization: Bearer $CRON_SECRET" when CRON_SECRET is set on the project.
     if (view === 'health-cron') {

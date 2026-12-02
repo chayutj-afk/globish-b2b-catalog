@@ -33,6 +33,10 @@
       "destination": "/recon.html"
     },
     {
+      "source": "/pr",
+      "destination": "/pr.html"
+    },
+    {
       "source": "/api/peak-webhook/:type",
       "destination": "/api/users?view=peak-hook&type=:type"
     }
@@ -55,6 +59,9 @@
     },
     "api/requests.js": {
       "maxDuration": 60
+    },
+    "api/purchase.js": {
+      "maxDuration": 30
     }
   },
   "crons": [

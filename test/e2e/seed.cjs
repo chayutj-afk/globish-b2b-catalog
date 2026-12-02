@@ -13,6 +13,7 @@ const hub = require('../../lib/hub');
     { email: 'acct@globish.co.th', name: 'Acct', role: 'op', team: 'both' },
     { email: 'col@globish.co.th', name: 'Collector', role: 'collector', team: 'both' },
     { email: 'oper@globish.co.th', name: 'Operation', role: 'operation', team: 'both' },
+    { email: 'staff@globish.co.th', name: 'Staff Mkt', role: 'staff', team: 'both' },
     { email: 'admin@globish.co.th', name: 'Admin', role: 'admin', team: 'both' }]);
   await hub.appendRows('WHPackages', [{ id: '5136', name: 'Private 1:1 30 hrs', updatedAt: '10/11/2026 10:00' }]).catch((e) => console.log('wh', e.message));
   // imported (legacy) rows like the real backfill

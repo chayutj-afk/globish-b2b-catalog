@@ -13,6 +13,7 @@
     pend: '<path d="M20 6 9 17l-5-5"/>',
     ar: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
     sales: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    pr: '<path d="M6 6h15l-1.5 9h-12z"/><path d="M6 6 5 3H2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/>',
     recon: '<path d="M3 7h13M3 7l3-3M3 7l3 3M21 17H8M21 17l-3-3M21 17l-3 3"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.3-5.5 6.5-5.5s5.9 2.1 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.7.8 2.8 2.6 3 5.2"/>',
     contacts: '<path d="M4 4h16v16H4z"/><circle cx="12" cy="10" r="3"/><path d="M7 18c.8-2.2 2.7-3.5 5-3.5s4.2 1.3 5 3.5"/>',
@@ -38,6 +39,7 @@
     { k: 'ar', href: '/ar', label: 'ติดตามหนี้', gate: 'ar_view', badge: 'ar-pay-n' },
     { k: 'sales', href: '/sales', label: 'ยอดขาย', gate: 'ar_view' },
     { k: 'recon', href: '/recon', label: 'ตรวจข้อมูล', gate: 'approve' },
+    { k: 'pr', href: '/pr', label: 'ขอซื้อ / เบิกคืน', gate: 'pr' },
     { sep: 1, gate: 'tools' },
     { k: 'users', href: '/users', label: 'ผู้ใช้', gate: 'users' },
     { k: 'wh', href: '/import-wh', label: 'แพ็กเกจ WH', gate: 'import' },
@@ -94,7 +96,7 @@
     const P = new Set(u.perms || []);
     const extra = { op: P.has('approve'), admin: P.has('users'), mine: P.has('request') || P.has('team_view'), tools: P.has('users') || P.has('import'), tools2: P.has('users') || P.has('import') || P.has('approve') || P.has('ar_view') };
     document.querySelectorAll('[data-gate]').forEach((el) => { const g = el.dataset.gate; el.hidden = !(g in extra ? extra[g] : P.has(g)); });
-    const main = P.has('approve') ? ['home', 'pend', 'ar', 'mine'] : P.has('ar_view') && !P.has('request') ? ['home', 'ar', 'catalog', 'mine'] : ['home', 'qt', 'inv', 'mine'];
+    const main = P.has('approve') ? ['home', 'pend', 'ar', 'mine'] : P.has('ar_view') && !P.has('request') ? ['home', 'ar', 'catalog', 'mine'] : !P.has('request') && P.has('pr') ? ['home', 'pr'] : ['home', 'qt', 'inv', 'mine'];
     document.querySelectorAll('#rail a.ri:not(#m-more)').forEach((a) => {
       const k = (a.getAttribute('href') || '').replace(/^\/request#/, '').replace(/^\/$/, 'home').replace(/^\/(catalog).*/, '$1').replace(/^\//, '');
       a.classList.toggle('m-more', !main.includes(k));

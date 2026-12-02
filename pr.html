@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ขอซื้อ / เบิกคืน · Globish Sales Desk</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('gsd_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500&family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+<style>
+.pol{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px}
+.pol>div{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;font-size:13px;line-height:1.65}
+.pol b{display:block;color:var(--head);font-weight:500;margin-bottom:2px}
+.pol .n{display:inline-flex;width:20px;height:20px;border-radius:50%;background:var(--primary);color:#fff;font-size:12px;align-items:center;justify-content:center;margin-right:6px}
+.rule{font-size:12.5px;line-height:1.7;margin:10px 0 0;padding:8px 12px;border-radius:6px;background:var(--panel-2)}
+.rule.warn{background:var(--primary-soft);color:var(--warn-ink)}
+.steps{display:flex;flex-wrap:wrap;gap:4px 0;margin-top:12px;font-size:12px;color:var(--muted)}
+.steps span{display:inline-flex;align-items:center}.steps span+span::before{content:'›';margin:0 8px;color:var(--line2)}
+.steps .on{color:var(--primary);font-weight:500}.steps .done{color:var(--ok-ink)}.steps .no{color:var(--bad-ink);font-weight:500}
+.pc-act .grow{flex:1 1 220px}
+.pc-act select{padding:7px 10px;border:1px solid var(--line2);border-radius:4px;font-size:13px;background:var(--input);color:var(--ink)}
+.cnt[hidden]{display:none}.cnt{display:inline-block;min-width:18px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--primary);color:#fff;font-size:11px;line-height:18px;text-align:center}
+.seg button .cnt{background:var(--bad-ink)}.seg button.on .cnt{background:#fff;color:var(--primary)}
+.rnd{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin:4px 0 10px}.rnd b{color:var(--head);font-weight:500}
+table.st2{width:100%;border-collapse:collapse;font-size:13px}table.st2 th,table.st2 td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+table.st2 th{font-weight:500;color:var(--muted);font-size:12px}table.st2 input,table.st2 select{width:100%;padding:6px 8px;border:1px solid var(--line2);border-radius:4px;font-size:13px;background:var(--input);color:var(--ink)}
+table.st2 td.x{width:36px;text-align:center}table.st2 td.ck{width:70px;text-align:center}
+.wrap{overflow-x:auto}
+.grp{margin:18px 0 8px;font-size:13px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.grp b{color:var(--head);font-weight:500}
+</style>
+</head>
+<body data-page="pr" data-need="pr">
+<div class="app"><nav class="rail" id="rail"></nav><div class="main">
+<header class="top"><h1 id="page-title">ขอซื้อ / เบิกคืน</h1><div class="top-r" id="top-r"></div></header>
+<script src="/shell.js"></script>
+<main>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <div class="seg" id="tabs">
+    <button type="button" data-t="new" class="on">ขอซื้อ (PR)</button>
+    <button type="button" data-t="rb">เบิกคืน<span class="cnt" id="n-rb" hidden></span></button>
+    <button type="button" data-t="mine">ของฉัน</button>
+    <button type="button" data-t="mgr" hidden>รอหัวหน้าอนุมัติ<span class="cnt" id="n-mgr" hidden></span></button>
+    <button type="button" data-t="acct" hidden>งานบัญชี<span class="cnt" id="n-acct" hidden></span></button>
+    <button type="button" data-t="setup" hidden>ตั้งค่า</button>
+  </div>
+
+  <!-- ── New PR ─────────────────────────────────────────────── -->
+  <section data-p="new">
+    <div class="card"><h2>ขั้นตอนการขอซื้อและเบิกจ่าย (Policy ฝ่ายบัญชี)</h2>
+      <div class="pol">
+        <div><b><span class="n">1</span>เปิด PR ก่อนซื้อทุกครั้ง</b>ทุกค่าใช้จ่ายต้องมี PR ที่หัวหน้าแผนกและบัญชีอนุมัติครบก่อนซื้อสินค้า / บริการ ถามหัวหน้าก่อนว่าให้ใช้หมวดงบไหน</div>
+        <div><b><span class="n">2</span>ตั้งแต่ <span class="th-amt">2,000</span> บาท</b>ฝ่ายบัญชีจัดซื้อให้หลัง PR อนุมัติ ใช้เวลารับของอย่างน้อย 10 วัน</div>
+        <div><b><span class="n">3</span>ต่ำกว่า <span class="th-amt">2,000</span> บาท</b>PR อนุมัติแล้วซื้อเองได้ ขอใบเสร็จ / ใบกำกับภาษีในนามบริษัท ตรวจให้ถูกทุกตัวอักษร เก็บใบเสร็จ + หลักฐานการจ่ายไว้ แล้วกลับมาเบิกคืนที่แท็บ "เบิกคืน"</div>
+      </div>
+      <p class="rule">บัญชีตัดรอบเอกสารทุก <b>วันพุธที่ 1 และ 3</b> ของเดือน · ทำจ่ายทุก <b>วันอังคารที่ 2 และ 4</b> · <span id="round-now"></span></p>
+    </div>
+    <div class="card" id="new-card"><h2>ขอซื้อ / ขอจ้าง (PR)</h2>
+      <div class="row c3">
+        <div class="fg"><label for="p-dept">แผนก *</label><select id="p-dept"></select><div class="sub" id="p-mgr"></div></div>
+        <div class="fg"><label for="p-bu">Business Unit *</label><select id="p-bu"></select><div class="sub">ใช้ร่วมกันหรือแยกไม่ได้ ให้เลือก Shared Service</div></div>
+        <div class="fg"><label for="p-cat">หมวดงบ (Budget Category) *</label><select id="p-cat"></select><div class="sub">ถามหัวหน้าแผนกก่อนว่าให้เลือกหมวดไหน</div></div>
+      </div>
+      <div class="row c1"><div class="fg"><label for="p-item">ต้องการซื้อ / จ้างอะไร *</label><input id="p-item" type="text" maxlength="200" placeholder="เช่น ไมโครโฟนสำหรับสอนออนไลน์ 2 ตัว"></div></div>
+      <div class="row c1"><div class="fg"><label for="p-detail">รายละเอียด / เหตุผล</label><textarea id="p-detail" rows="3" maxlength="2000" placeholder="สเปก จำนวน ลิงก์สินค้า ใช้ทำอะไร"></textarea></div></div>
+      <div class="row c3">
+        <div class="fg"><label for="p-amt">ราคาโดยประมาณ รวม VAT (บาท) *</label><input id="p-amt" type="text" inputmode="decimal" placeholder="0.00"><div class="sub" id="p-route"></div></div>
+        <div class="fg"><label for="p-vendor">ร้าน / ผู้ขาย (ถ้ามี)</label><input id="p-vendor" type="text" maxlength="200"></div>
+        <div class="fg"><label for="p-need">ต้องการใช้ภายในวันที่</label><input id="p-need" type="date"></div>
+      </div>
+      <div class="row c1"><div class="fg"><label for="p-file">ใบเสนอราคา / รูปสินค้า (ถ้ามี · PDF, JPG, PNG ไม่เกิน 3 MB)</label><input id="p-file" type="file" accept=".pdf,.jpg,.jpeg,.png"></div></div>
+      <button class="btn btn-p btn-block" id="p-submit" type="button">📨 ส่ง PR ให้หัวหน้าแผนกอนุมัติ</button>
+    </div>
+  </section>
+
+  <!-- ── Reimbursement ──────────────────────────────────────── -->
+  <section data-p="rb" hidden>
+    <div class="card"><h2>เบิกคืนค่าใช้จ่าย</h2>
+      <p class="hint">สำหรับ PR ต่ำกว่า <span class="th-amt">2,000</span> บาทที่อนุมัติแล้วและคุณสำรองจ่ายไปก่อน · เคลียร์ภายในเดือนตามวันที่ในใบเสร็จ (จ่ายวันที่ 25–31 ส่งได้ถึงวันที่ 5 ของเดือนถัดไป)</p>
+      <div id="rb-none" class="empty" hidden>ยังไม่มี PR ต่ำกว่า <span class="th-amt">2,000</span> บาทที่อนุมัติแล้ว · ขอ PR ก่อนที่แท็บ "ขอซื้อ (PR)"</div>
+      <div id="rb-form">
+        <div class="row c3">
+          <div class="fg" style="grid-column:span 2"><label for="b-pr">PR ที่อนุมัติแล้ว *</label><select id="b-pr"></select><div class="sub" id="b-left"></div></div>
+          <div class="fg"><label for="b-date">วันที่ในใบเสร็จ *</label><input id="b-date" type="date"><div class="sub" id="b-late"></div></div>
+        </div>
+        <div class="row c3">
+          <div class="fg"><label for="b-vendor">ร้าน / ผู้ขาย *</label><input id="b-vendor" type="text" maxlength="200"></div>
+          <div class="fg"><label for="b-type">ประเภทเอกสาร *</label><select id="b-type"></select></div>
+          <div class="fg"><label for="b-no">เลขที่ใบเสร็จ / ใบกำกับภาษี</label><input id="b-no" type="text" maxlength="60"></div>
+        </div>
+        <div class="row c3">
+          <div class="fg"><label for="b-amt">ยอดตามใบเสร็จ (บาท) *</label><input id="b-amt" type="text" inputmode="decimal" placeholder="0.00"></div>
+          <div class="fg"><label for="b-file">รูปใบเสร็จ / ใบกำกับภาษี *</label><input id="b-file" type="file" accept=".pdf,.jpg,.jpeg,.png"></div>
+          <div class="fg"><label for="b-proof">หลักฐานการจ่ายเงิน (สลิป)</label><input id="b-proof" type="file" accept=".pdf,.jpg,.jpeg,.png"><div class="sub">ไฟล์รวมกันไม่เกิน 3 MB</div></div>
+        </div>
+        <div class="row c1"><div class="fg"><label for="b-note">หมายเหตุ</label><input id="b-note" type="text" maxlength="1000"></div></div>
+        <p class="rule warn">ใบเสร็จต้องออกในนามบริษัทและถูกต้องทุกตัวอักษร ถ้าใบเสร็จไม่สมบูรณ์ ให้ทำ <b>ใบสำคัญรับเงิน</b> หรือ <b>ใบแทนใบเสร็จรับเงิน</b> เพิ่ม (<a id="docs-link" target="_blank" rel="noopener">ดาวน์โหลดแบบฟอร์ม</a> หรือหยิบที่กล่องสีเขียวหน้าห้องบัญชี) · ส่งฟอร์มแล้ว <b>ต้องนำเอกสารตัวจริงใส่กล่องสีเขียวช่อง Reimburse</b> · ไม่มีตัวจริง หรือเอกสารไม่ครบ / ไม่ถูกต้อง บัญชีไม่ทำจ่ายทุกกรณี</p>
+        <button class="btn btn-p btn-block" id="b-submit" type="button" style="margin-top:12px">📨 ส่งเบิกคืน</button>
+      </div>
+    </div>
+  </section>
+
+  <section data-p="mine" hidden><div id="mine-list"></div></section>
+  <section data-p="mgr" hidden><div class="card"><h2>PR ที่รอคุณอนุมัติ (หัวหน้าแผนก)</h2><p class="hint" id="mgr-hint"></p></div><div id="mgr-list"></div></section>
+
+  <!-- ── Accounting ─────────────────────────────────────────── -->
+  <section data-p="acct" hidden>
+    <div class="filters"><div class="seg" id="acct-tabs" style="margin:0">
+      <button type="button" data-a="pr" class="on">PR รออนุมัติ<span class="cnt" id="n-a-pr" hidden></span></button>
+      <button type="button" data-a="buy">จัดซื้อ<span class="cnt" id="n-a-buy" hidden></span></button>
+      <button type="button" data-a="docs">เบิกคืน: รอตัวจริง<span class="cnt" id="n-a-docs" hidden></span></button>
+      <button type="button" data-a="pay">รอรอบจ่าย<span class="cnt" id="n-a-pay" hidden></span></button>
+      <button type="button" data-a="all">ทั้งหมด</button>
+    </div><input type="search" id="a-q" placeholder="ค้นหาเลข PR / RB ชื่อ ร้าน แผนก" style="flex:1 1 220px" hidden></div>
+    <div id="acct-list"></div>
+  </section>
+
+  <!-- ── Setup ──────────────────────────────────────────────── -->
+  <section data-p="setup" hidden>
+    <div class="card"><h2>แผนก และหัวหน้าแผนกที่อนุมัติ PR</h2>
+      <p class="hint">PR ของแผนกจะไปรอหัวหน้าที่อยู่ในรายการนี้ (ใส่ได้หลายอีเมล คั่นด้วยจุลภาค · ใครคนใดคนหนึ่งอนุมัติก็ได้) · หัวหน้าขอ PR ของแผนกตัวเองจะข้ามไปรอบัญชีเลย · ทุกคนที่ขอ PR ต้องมีบัญชีในระบบ (role "พนักงาน" ขึ้นไป)</p>
+      <div class="wrap"><table class="st2" id="s-dept"></table></div>
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-o btn-sm" type="button" id="s-add-d">➕ เพิ่มแผนก</button><button class="btn btn-o btn-sm" type="button" id="s-def" hidden>ใช้รายชื่อแผนกจากฟอร์มเดิม</button></div>
+    </div>
+    <div class="card"><h2>หมวดงบ (Budget Categories)</h2>
+      <p class="hint">เว้นแผนกว่างไว้ = ใช้ได้ทุกแผนก · ปิดหมวดที่เลิกใช้แทนการลบ เพื่อให้ PR เก่ายังอ่านได้</p>
+      <div class="wrap"><table class="st2" id="s-cat"></table></div>
+      <div style="margin-top:8px"><button class="btn btn-o btn-sm" type="button" id="s-add-c">➕ เพิ่มหมวดงบ</button></div>
+    </div>
+    <button class="btn btn-p btn-block" type="button" id="s-save">💾 บันทึกการตั้งค่า</button>
+  </section>
+  <div class="empty" id="load">กำลังโหลด...</div>
+</main>
+</div></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const money = (n) => Number(String(n ?? '').replace(/,/g, '') || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const num = (v) => Number(String(v ?? '').replace(/,/g, ''));
+const lc = (s) => String(s || '').trim().toLowerCase();
+let D = { prs: [], rbs: [], setup: {}, me: {} }, TAB = 'new', ATAB = 'pr';
+const PR_ST = { wait_manager: ['รอหัวหน้าแผนก', 'new'], wait_acct: ['รอบัญชี', 'new'], approved: ['อนุมัติแล้ว', 'green'], ordered: ['บัญชีสั่งซื้อแล้ว', 'blue'], done: ['เสร็จแล้ว', ''], rejected: ['ไม่อนุมัติ', 'red'], cancelled: ['ยกเลิก', ''] };
+const RB_ST = { wait_docs: ['รอเอกสารตัวจริง', 'new'], docs_ok: ['เอกสารครบ รอรอบจ่าย', 'blue'], paid: ['จ่ายคืนแล้ว', 'green'], returned: ['เอกสารไม่ครบ ส่งกลับ', 'red'], rejected: ['ไม่จ่ายคืน', 'red'] };
+const say = (cls, t) => { $('msg').innerHTML = t ? `<div class="msg ${cls}">${t}</div>` : ''; if (t) $('msg').scrollIntoView({ block: 'nearest' }); };
+const st = (m, s) => { const [l, c] = m[s] || [s, '']; return `<span class="st ${c}">${esc(l)}</span>`; };
+const link = (u, t) => (u ? `<a class="doc" href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : '');
+const who = (e) => esc(String(e || '').split('@')[0]);
+
+function readB64(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('อ่านไฟล์ไม่ได้')); r.readAsDataURL(file); }); }
+async function fileOf(id) { const f = $(id).files[0]; if (!f) return null; if (f.size > 3 * 1024 * 1024) throw new Error(`ไฟล์ ${f.name} ใหญ่เกิน 3 MB`); return { name: f.name, type: f.type || (/\.pdf$/i.test(f.name) ? 'application/pdf' : 'image/jpeg'), data: await readB64(f) }; }
+async function post(body) {
+  const r = await fetch('/api/purchase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => null);
+  if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
+  return d;
+}
+
+// ── Tabs ──────────────────────────────────────────────────────────────────
+function show(t) {
+  const b = document.querySelector(`#tabs button[data-t="${t}"]`);
+  if (!b || b.hidden) t = 'new';
+  TAB = t;
+  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
+  document.querySelectorAll('section[data-p]').forEach((s) => { s.hidden = s.dataset.p !== t; });
+  if (location.hash.slice(1) !== t) history.replaceState(null, '', '#' + t);
+  say('', '');
+}
+$('tabs').onclick = (e) => { const b = e.target.closest('button[data-t]'); if (b) show(b.dataset.t); };
+window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t && t !== TAB) { show(t); load(); } });
+$('acct-tabs').onclick = (e) => { const b = e.target.closest('button[data-a]'); if (!b) return; ATAB = b.dataset.a; document.querySelectorAll('#acct-tabs button').forEach((x) => x.classList.toggle('on', x === b)); $('a-q').hidden = ATAB !== 'all'; renderAcct(); };
+$('a-q').oninput = () => renderAcct();
+const cnt = (id, n) => { const e = $(id); if (!e) return; e.textContent = n; e.hidden = !n; };
+
+// ── PR form ───────────────────────────────────────────────────────────────
+const S = () => D.setup || {};
+const activeDepts = () => (S().departments || []).filter((d) => !/^(no|false|0)$/i.test(String(d.active || '')));
+const catsFor = (dept) => (S().categories || []).filter((c) => !/^(no|false|0)$/i.test(String(c.active || '')) && (!String(c.department || '').trim() || lc(c.department) === lc(dept))).map((c) => c.category);
+const opt = (v, l, sel) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(l ?? v)}</option>`;
+function fillForm() {
+  const th = S().threshold || 2000;
+  document.querySelectorAll('.th-amt').forEach((e) => { e.textContent = Number(th).toLocaleString('en-US'); });
+  const r = S().round; $('round-now').innerHTML = r ? `ส่งเอกสารตัวจริงภายใน <b>${esc(r.cutoff)}</b> ได้รับเงินคืน <b>${esc(r.pay)}</b>` : '';
+  $('docs-link').href = S().docsFolder || '#';
+  const keep = $('p-dept').value || (D.me.manages || [])[0] || '';
+  $('p-dept').innerHTML = opt('', '— เลือกแผนก —') + activeDepts().map((d) => opt(d.department, d.department, keep)).join('');
+  $('p-bu').innerHTML = opt('', '— เลือก —') + (S().bu || []).map((b) => opt(b, b, $('p-bu').value)).join('');
+  deptPick();
+  $('b-type').innerHTML = opt('', '— เลือก —') + (S().docTypes || []).map((t) => opt(t, t, $('b-type').value)).join('');
+}
+function deptPick() {
+  const dep = $('p-dept').value, d = activeDepts().find((x) => x.department === dep), keep = $('p-cat').value, cs = dep ? catsFor(dep) : [];
+  $('p-cat').innerHTML = opt('', dep ? (cs.length ? '— เลือกหมวดงบ —' : 'ยังไม่ได้ตั้งหมวดงบของแผนกนี้') : '— เลือกแผนกก่อน —') + cs.map((c) => opt(c, c, keep)).join('');
+  const ms = d ? String(d.managers || '').split(/[\s,;]+/).filter(Boolean) : [];
+  const self = ms.map(lc).includes(lc(D.me.email));
+  $('p-mgr').className = 'sub' + (dep && !ms.length ? ' bad' : '');
+  $('p-mgr').textContent = !dep ? '' : !ms.length ? 'ยังไม่ได้ตั้งหัวหน้าแผนกนี้ แจ้งฝ่ายบัญชี' : self ? 'คุณเป็นหัวหน้าแผนกนี้: PR จะไปรอบัญชีอนุมัติเลย' : `หัวหน้าที่อนุมัติ: ${ms.map(who).join(', ')}`;
+  $('p-submit').textContent = self ? '📨 ส่ง PR ให้บัญชีอนุมัติ' : '📨 ส่ง PR ให้หัวหน้าแผนกอนุมัติ';
+}
+$('p-dept').onchange = deptPick;
+$('p-amt').oninput = () => { const a = num($('p-amt').value), th = S().threshold || 2000; $('p-route').textContent = !(a > 0) ? '' : a >= th ? 'ตั้งแต่ 2,000 บาท: ฝ่ายบัญชีจัดซื้อให้หลังอนุมัติ' : 'ต่ำกว่า 2,000 บาท: อนุมัติแล้วซื้อเอง แล้วกลับมาเบิกคืน'; };
+$('p-submit').onclick = async () => {
+  const b = $('p-submit'); b.disabled = true;
+  try {
+    const d = await post({ action: 'pr_create', department: $('p-dept').value, businessUnit: $('p-bu').value, budgetCategory: $('p-cat').value, item: $('p-item').value, detail: $('p-detail').value,
+      amount: $('p-amt').value, vendor: $('p-vendor').value, neededBy: $('p-need').value, file: await fileOf('p-file') });
+    ['p-item', 'p-detail', 'p-amt', 'p-vendor', 'p-need', 'p-file'].forEach((id) => { $(id).value = ''; }); $('p-route').textContent = '';
+    await load(); show('mine');
+    say('ok', `ส่ง PR <b>${esc(d.prNo)}</b> แล้ว · ${d.status === 'wait_acct' ? 'รอบัญชีอนุมัติ' : 'รอหัวหน้าแผนกอนุมัติ'} · ยังไม่ต้องซื้อจนกว่าจะอนุมัติครบ`);
+  } catch (e) { say('err', esc(e.message)); }
+  b.disabled = false;
+};
+
+// ── Reimbursement form ────────────────────────────────────────────────────
+const myOpen = () => D.prs.filter((p) => lc(p.requestedBy) === lc(D.me.email) && p.status === 'approved' && p.route === 'self');
+function fillRb() {
+  const xs = myOpen(), keep = $('b-pr').value;
+  $('rb-none').hidden = !!xs.length; $('rb-form').hidden = !xs.length;
+  $('b-pr').innerHTML = xs.map((p) => opt(p.prNo, `${p.prNo} · ${p.item} · เหลือเบิก ${money(num(p.amount) - num(p.claimed))} บาท`, keep)).join('');
+  rbPick();
+}
+function rbPick() {
+  const p = myOpen().find((x) => x.prNo === $('b-pr').value);
+  $('b-left').textContent = p ? `PR ${money(p.amount)} บาท · เบิกไปแล้ว ${money(p.claimed)} · ${p.department} · ${p.budgetCategory}` : '';
+}
+$('b-pr').onchange = rbPick;
+$('b-date').onchange = () => {
+  const v = $('b-date').value; if (!v) { $('b-late').textContent = ''; return; }
+  const [y, m, d] = v.split('-').map(Number), dl = d >= 25 ? new Date(Date.UTC(y, m, 5)) : new Date(Date.UTC(y, m, 0)), t = new Date(), today = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+  const s = `${String(dl.getUTCDate()).padStart(2, '0')}/${String(dl.getUTCMonth() + 1).padStart(2, '0')}/${dl.getUTCFullYear()}`;
+  $('b-late').className = 'sub' + (today > dl.getTime() ? ' bad' : '');
+  $('b-late').textContent = today > dl.getTime() ? `เกินกำหนดส่ง (ภายใน ${s}) บัญชีอาจไม่จ่ายคืน` : `ส่งได้ภายใน ${s}`;
+};
+$('b-submit').onclick = async () => {
+  const b = $('b-submit'); b.disabled = true;
+  try {
+    const file = await fileOf('b-file'), proof = await fileOf('b-proof');
+    if (file && proof && (file.data.length + proof.data.length) * 0.75 > 3.2 * 1024 * 1024) throw new Error('ไฟล์รวมกันใหญ่เกิน 3 MB ลองย่อรูปก่อน');
+    const d = await post({ action: 'rb_create', prNo: $('b-pr').value, receiptDate: $('b-date').value, vendor: $('b-vendor').value, docType: $('b-type').value, receiptNo: $('b-no').value, amount: $('b-amt').value, note: $('b-note').value, file, proof });
+    ['b-date', 'b-vendor', 'b-no', 'b-amt', 'b-note', 'b-file', 'b-proof'].forEach((id) => { $(id).value = ''; }); $('b-late').textContent = '';
+    await load(); show('mine');
+    say('ok', `ส่งเบิกคืน <b>${esc(d.rbNo)}</b> แล้ว · <b>นำเอกสารตัวจริงใส่กล่องสีเขียวช่อง Reimburse</b>${d.round ? ` ภายใน ${esc(d.round.cutoff)} จะได้รับเงินคืน ${esc(d.round.pay)}` : ''}${d.late ? ' · ⚠️ ส่งเกินกำหนดของเดือนในใบเสร็จ' : ''}`);
+  } catch (e) { say('err', esc(e.message)); }
+  b.disabled = false;
+};
+
+// ── Cards ─────────────────────────────────────────────────────────────────
+function steps(p) {
+  const order = p.route === 'procure' ? ['wait_manager', 'wait_acct', 'approved', 'ordered', 'done'] : ['wait_manager', 'wait_acct', 'approved', 'done'];
+  const lab = { wait_manager: 'หัวหน้าแผนก', wait_acct: 'บัญชี', approved: p.route === 'procure' ? 'อนุมัติ รอบัญชีสั่งซื้อ' : 'อนุมัติ ซื้อเองได้', ordered: 'สั่งซื้อแล้ว', done: p.route === 'procure' ? 'ได้รับของ' : 'ปิด PR' };
+  if (p.status === 'rejected' || p.status === 'cancelled') return `<div class="steps"><span class="no">${p.status === 'rejected' ? `ไม่อนุมัติโดย ${who(p.acctBy || p.managerBy)}` : 'ยกเลิกแล้ว'}</span></div>`;
+  const at = order.indexOf(p.status);
+  return `<div class="steps">${order.map((s, i) => `<span class="${i < at || p.status === 'done' ? 'done' : i === at ? 'on' : ''}">${i < at || p.status === 'done' ? '✓ ' : ''}${esc(lab[s])}</span>`).join('')}</div>`;
+}
+const noteBox = (p) => [p.managerNote && p.managerNote !== 'หัวหน้าแผนกขอเอง' ? `หัวหน้า (${who(p.managerBy)}): ${esc(p.managerNote)}` : '', p.acctNote ? `บัญชี (${who(p.acctBy)}): ${esc(p.acctNote)}` : ''].filter(Boolean);
+function prCard(p, mode) {
+  const rbs = D.rbs.filter((r) => r.prNo === p.prNo), me = lc(p.requestedBy) === lc(D.me.email);
+  const notes = noteBox(p);
+  const acts = [];
+  if (mode === 'mine' && me && ['wait_manager', 'wait_acct'].includes(p.status)) acts.push(`<button class="btn btn-o btn-sm" data-do="pr_cancel" data-no="${esc(p.prNo)}">ยกเลิก PR</button>`);
+  if (mode === 'mine' && me && p.status === 'approved' && p.route === 'self') acts.push(`<button class="btn btn-p btn-sm" data-go="rb" data-no="${esc(p.prNo)}">🧾 เบิกคืน</button><button class="btn btn-o btn-sm" data-do="pr_close" data-no="${esc(p.prNo)}" data-ask="ปิด PR นี้ (ไม่เบิกเพิ่มแล้ว)?">ปิด PR</button>`);
+  if ((mode === 'mine' && me || mode === 'acct') && p.status === 'ordered') acts.push(`<button class="btn btn-p btn-sm" data-do="pr_receive" data-no="${esc(p.prNo)}">ได้รับของแล้ว</button>`);
+  if (mode === 'mgr' && p.status === 'wait_manager') {
+    const cs = catsFor(p.department);
+    acts.push(`<select data-f="cat" aria-label="หมวดงบ">${cs.map((c) => opt(c, c, p.budgetCategory)).join('')}</select><input class="grow" data-f="note" placeholder="หมายเหตุ (บังคับถ้าไม่อนุมัติ)"><button class="btn btn-p btn-sm" data-do="pr_manager" data-v="approve" data-no="${esc(p.prNo)}">อนุมัติ</button><button class="btn btn-danger btn-sm" data-do="pr_manager" data-v="reject" data-no="${esc(p.prNo)}">ไม่อนุมัติ</button>`);
+  }
+  if (mode === 'acct' && p.status === 'wait_acct') acts.push(`<input class="grow" data-f="note" placeholder="หมายเหตุ (บังคับถ้าไม่อนุมัติ)"><button class="btn btn-p btn-sm" data-do="pr_acct" data-v="approve" data-no="${esc(p.prNo)}">อนุมัติ</button><button class="btn btn-danger btn-sm" data-do="pr_acct" data-v="reject" data-no="${esc(p.prNo)}">ไม่อนุมัติ</button>`);
+  if (mode === 'acct' && p.status === 'approved' && p.route === 'procure') acts.push(`<input data-f="po" placeholder="เลข PO ใน PEAK" style="width:150px"><input data-f="actual" placeholder="ยอดสั่งซื้อจริง" inputmode="decimal" style="width:130px"><input class="grow" data-f="vendor" placeholder="ร้าน / ผู้ขาย" value="${esc(p.vendor)}"><button class="btn btn-p btn-sm" data-do="pr_order" data-no="${esc(p.prNo)}">บันทึกว่าสั่งซื้อแล้ว</button>`);
+  return `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">${esc(p.item)}<small>${esc(p.prNo)} · ${esc(p.department)} · ${esc(p.businessUnit)} · ${esc(p.budgetCategory)}</small></div>
+    <div class="pc-amt"><b>${money(p.amount)}</b><span>บาท รวม VAT · ${p.route === 'procure' ? 'บัญชีจัดซื้อ' : 'ซื้อเอง'}</span></div></div>
+    <div style="margin-top:8px">${st(PR_ST, p.status)}</div>${steps(p)}
+    <div class="facts"><div class="f"><span>ผู้ขอ</span><b>${esc(p.requesterName || p.requestedBy)}</b></div><div class="f"><span>ขอเมื่อ</span><b>${esc(p.createdAt)}</b></div>
+      ${p.neededBy ? `<div class="f"><span>ต้องการใช้</span><b>${esc(p.neededBy)}</b></div>` : ''}${p.vendor ? `<div class="f"><span>ร้าน / ผู้ขาย</span><b>${esc(p.vendor)}</b></div>` : ''}
+      ${p.poNo ? `<div class="f"><span>เลข PO</span><b class="hl">${esc(p.poNo)}</b></div>` : ''}${p.actualAmount ? `<div class="f"><span>ยอดสั่งซื้อจริง</span><b>${money(p.actualAmount)}</b></div>` : ''}
+      ${p.route === 'self' && ['approved', 'done'].includes(p.status) ? `<div class="f"><span>เบิกคืนแล้ว / เหลือ</span><b>${money(p.claimed)} / ${money(num(p.amount) - num(p.claimed))}</b></div>` : ''}
+      ${p.quoteLink ? `<div class="f"><span>ไฟล์แนบ</span><b>${link(p.quoteLink, 'เปิดดู')}</b></div>` : ''}</div>
+    ${p.detail ? `<div class="pc-note">${esc(p.detail)}</div>` : ''}${notes.length ? `<div class="pc-note${p.status === 'rejected' ? ' err' : ''}">${notes.join('<br>')}</div>` : ''}
+    ${rbs.length ? `<div style="margin-top:10px">${rbs.map((r) => rbLine(r)).join('')}</div>` : ''}</div>
+    ${acts.length ? `<div class="pc-act">${acts.join('')}</div>` : ''}</div>`;
+}
+const rbLine = (r) => `<div class="small" style="padding:4px 0;border-top:1px dashed var(--line)">🧾 ${esc(r.rbNo)} · ${esc(r.vendor)} · ${money(r.amount)} บาท · ${st(RB_ST, r.status)}${r.payDate && r.status === 'docs_ok' ? ` จ่าย ${esc(r.payDate)}` : ''}${r.paidAt ? ` (${esc(String(r.paidAt).slice(0, 10))})` : ''}${r.acctNote && ['returned', 'rejected'].includes(r.status) ? ` · <span style="color:var(--bad-ink)">${esc(r.acctNote)}</span>` : ''}</div>`;
+function rbCard(r, mode) {
+  const acts = [], me = lc(r.requestedBy) === lc(D.me.email);
+  if (mode === 'mine' && me && r.status === 'returned') acts.push(`<input type="file" data-f="file" accept=".pdf,.jpg,.jpeg,.png" style="max-width:230px"><input class="grow" data-f="note" placeholder="แก้อะไรไปบ้าง"><button class="btn btn-p btn-sm" data-do="rb_resubmit" data-no="${esc(r.rbNo)}">ส่งใหม่</button>`);
+  if (mode === 'acct' && ['wait_docs', 'returned'].includes(r.status)) acts.push(`<input class="grow" data-f="note" placeholder="หมายเหตุ (บังคับถ้าส่งกลับ / ไม่จ่าย)"><button class="btn btn-p btn-sm" data-do="rb_docs" data-no="${esc(r.rbNo)}">ได้รับตัวจริง เอกสารครบ</button>${r.status === 'wait_docs' ? `<button class="btn btn-o btn-sm" data-do="rb_return" data-no="${esc(r.rbNo)}">ส่งกลับให้แก้</button>` : ''}<button class="btn btn-danger btn-sm" data-do="rb_reject" data-no="${esc(r.rbNo)}">ไม่จ่ายคืน</button>`);
+  if (mode === 'acct' && r.status === 'docs_ok') acts.push(`<input class="grow" data-f="note" placeholder="เหตุผล (ถ้าส่งกลับ)"><button class="btn btn-o btn-sm" data-do="rb_return" data-no="${esc(r.rbNo)}">ส่งกลับให้แก้</button>`);
+  const late = r.late === 'yes' ? '<div class="pc-note warn">⚠️ ส่งเบิกเกินกำหนดของเดือนในใบเสร็จ</div>' : '';
+  const sel = mode === 'acct' && r.status === 'docs_ok' ? `<label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" data-pay="${esc(r.rbNo)}"> เลือกเพื่อบันทึกว่าจ่ายแล้ว</label>` : '';
+  return `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">เบิกคืน ${esc(r.vendor)}<small>${esc(r.rbNo)} · PR ${esc(r.prNo)} · ${esc(r.department)} · ${esc(r.budgetCategory)}</small></div>
+    <div class="pc-amt"><b>${money(r.amount)}</b><span>บาท</span></div></div>
+    <div style="margin-top:8px">${st(RB_ST, r.status)}${r.payDate && r.status === 'docs_ok' ? ` <span class="small">รอบจ่าย <b>${esc(r.payDate)}</b></span>` : ''}</div>
+    <div class="facts"><div class="f"><span>ผู้เบิก</span><b>${esc(r.requesterName || r.requestedBy)}</b></div><div class="f"><span>วันที่ในใบเสร็จ</span><b>${esc(r.receiptDate)}</b></div>
+      <div class="f"><span>เอกสาร</span><b>${esc(r.docType)}${r.receiptNo ? ' ' + esc(r.receiptNo) : ''}</b></div><div class="f"><span>ส่งเมื่อ</span><b>${esc(r.createdAt)}</b></div>
+      <div class="f"><span>ไฟล์</span><b>${link(r.receiptLink, 'ใบเสร็จ')} ${link(r.payProofLink, 'สลิป')}</b></div>
+      ${r.docsAt ? `<div class="f"><span>ได้รับตัวจริง</span><b>${esc(String(r.docsAt).slice(0, 10))} · ${who(r.docsBy)}</b></div>` : ''}${r.paidAt ? `<div class="f"><span>จ่ายคืน</span><b>${esc(String(r.paidAt).slice(0, 10))}</b></div>` : ''}</div>
+    ${r.status === 'wait_docs' && mode === 'mine' ? `<div class="pc-note warn">นำเอกสารตัวจริงใส่กล่องสีเขียวช่อง Reimburse หน้าห้องบัญชี${S().round ? ` ภายใน ${esc(S().round.cutoff)} จะได้รับเงินคืน ${esc(S().round.pay)}` : ''}</div>` : ''}
+    ${r.note ? `<div class="pc-note">${esc(r.note)}</div>` : ''}${r.acctNote ? `<div class="pc-note${['returned', 'rejected'].includes(r.status) ? ' err' : ''}">บัญชี: ${esc(r.acctNote)}</div>` : ''}${late}${sel}</div>
+    ${acts.length ? `<div class="pc-act">${acts.join('')}</div>` : ''}</div>`;
+}
+
+// ── Lists ─────────────────────────────────────────────────────────────────
+function renderMine() {
+  const me = lc(D.me.email), prs = D.prs.filter((p) => lc(p.requestedBy) === me), rbs = D.rbs.filter((r) => lc(r.requestedBy) === me && ['wait_docs', 'returned', 'docs_ok'].includes(r.status));
+  $('mine-list').innerHTML = (rbs.length ? `<div class="grp"><b>เบิกคืนที่ยังไม่จบ</b></div>${rbs.map((r) => rbCard(r, 'mine')).join('')}<div class="grp"><b>PR ของฉัน</b></div>` : '')
+    + (prs.length ? prs.map((p) => prCard(p, 'mine')).join('') : '<div class="card"><div class="empty">ยังไม่มี PR</div></div>');
+  cnt('n-rb', D.rbs.filter((r) => lc(r.requestedBy) === me && r.status === 'returned').length);
+}
+function renderMgr() {
+  const ms = (D.me.manages || []).map(lc), xs = D.prs.filter((p) => p.status === 'wait_manager' && ms.includes(lc(p.department)) && lc(p.requestedBy) !== lc(D.me.email));
+  $('mgr-hint').textContent = `คุณเป็นหัวหน้าแผนก ${(D.me.manages || []).join(', ')} · อนุมัติแล้ว PR จะไปรอบัญชีอนุมัติ · เปลี่ยนหมวดงบได้ก่อนกดอนุมัติ`;
+  $('mgr-list').innerHTML = xs.length ? xs.map((p) => prCard(p, 'mgr')).join('') : '<div class="card"><div class="empty">ไม่มี PR ที่รอคุณอนุมัติ</div></div>';
+  cnt('n-mgr', xs.length);
+  const done = D.prs.filter((p) => ms.includes(lc(p.department)) && p.status !== 'wait_manager').slice(0, 30);
+  if (done.length) $('mgr-list').insertAdjacentHTML('beforeend', `<details style="margin-top:12px"><summary class="small">PR ของแผนกที่ผ่านไปแล้ว (${done.length})</summary>${done.map((p) => prCard(p, 'view')).join('')}</details>`);
+}
+function renderAcct() {
+  if (!D.me.acct) return;
+  const G = {
+    pr: D.prs.filter((p) => p.status === 'wait_acct'),
+    buy: D.prs.filter((p) => p.route === 'procure' && ['approved', 'ordered'].includes(p.status)),
+    docs: D.rbs.filter((r) => ['wait_docs', 'returned'].includes(r.status)),
+    pay: D.rbs.filter((r) => r.status === 'docs_ok'),
+  };
+  cnt('n-a-pr', G.pr.length); cnt('n-a-buy', G.buy.filter((p) => p.status === 'approved').length); cnt('n-a-docs', G.docs.filter((r) => r.status === 'wait_docs').length); cnt('n-a-pay', G.pay.length);
+  cnt('n-acct', G.pr.length + G.buy.filter((p) => p.status === 'approved').length + G.docs.filter((r) => r.status === 'wait_docs').length);
+  const el = $('acct-list'), empty = (t) => `<div class="card"><div class="empty">${t}</div></div>`;
+  if (ATAB === 'pr') el.innerHTML = G.pr.length ? G.pr.map((p) => prCard(p, 'acct')).join('') : empty('ไม่มี PR รออนุมัติ');
+  else if (ATAB === 'buy') el.innerHTML = G.buy.length ? G.buy.map((p) => prCard(p, 'acct')).join('') : empty(`ไม่มี PR ตั้งแต่ ${money(S().threshold || 2000)} บาทที่รอจัดซื้อ`);
+  else if (ATAB === 'docs') el.innerHTML = G.docs.length ? '<p class="hint">ตรวจเอกสารตัวจริงที่กล่องสีเขียวกับรายการนี้ ครบและถูกต้องแล้วกด "ได้รับตัวจริง เอกสารครบ" ระบบจะใส่รอบจ่ายให้</p>' + G.docs.map((r) => rbCard(r, 'acct')).join('') : empty('ไม่มีรายการรอเอกสารตัวจริง');
+  else if (ATAB === 'pay') {
+    const by = new Map(); for (const r of G.pay) { const k = r.payDate || '-'; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+    const ks = [...by.keys()].sort((a, b) => a.split('/').reverse().join('').localeCompare(b.split('/').reverse().join('')));
+    el.innerHTML = ks.length ? ks.map((k) => { const xs = by.get(k), tot = xs.reduce((t, r) => t + num(r.amount), 0);
+      return `<div class="grp"><span>รอบจ่าย <b>${esc(k)}</b> · ${xs.length} รายการ · <b>${money(tot)}</b> บาท</span><button class="btn btn-p btn-sm" data-payall="${esc(k)}">บันทึกว่าจ่ายแล้วทั้งรอบ</button></div>${xs.map((r) => rbCard(r, 'acct')).join('')}`; }).join('')
+      + '<div style="margin-top:8px"><button class="btn btn-o btn-sm" id="pay-sel">บันทึกว่าจ่ายแล้วเฉพาะที่เลือก</button></div>' : empty('ไม่มีรายการรอรอบจ่าย');
+  } else {
+    const q = lc($('a-q').value);
+    const hit = (o) => !q || Object.values(o).some((v) => lc(v).includes(q));
+    const prs = D.prs.filter(hit).slice(0, 80), rbs = D.rbs.filter(hit).slice(0, 80);
+    el.innerHTML = `<div class="grp"><b>PR (${prs.length}${prs.length === 80 ? '+' : ''})</b></div>${prs.map((p) => prCard(p, 'view')).join('') || empty('ไม่พบ')}<div class="grp"><b>เบิกคืน (${rbs.length}${rbs.length === 80 ? '+' : ''})</b></div>${rbs.map((r) => rbCard(r, 'view')).join('') || empty('ไม่พบ')}`;
+  }
+}
+
+// ── Actions on cards ──────────────────────────────────────────────────────
+document.addEventListener('click', async (e) => {
+  const go = e.target.closest('[data-go]');
+  if (go) { show(go.dataset.go); fillRb(); $('b-pr').value = go.dataset.no; rbPick(); return; }
+  const pa = e.target.closest('[data-payall]'), ps = e.target.closest('#pay-sel');
+  if (pa || ps) {
+    const nos = pa ? D.rbs.filter((r) => r.status === 'docs_ok' && (r.payDate || '-') === pa.dataset.payall).map((r) => r.rbNo) : [...document.querySelectorAll('[data-pay]:checked')].map((x) => x.dataset.pay);
+    if (!nos.length) { say('err', 'เลือกรายการที่จ่ายแล้วก่อน'); return; }
+    if (!confirm(`บันทึกว่าจ่ายคืนแล้ว ${nos.length} รายการ?`)) return;
+    try { await post({ action: 'rb_paid', rbNos: nos }); await load(); say('ok', `บันทึกว่าจ่ายคืนแล้ว ${nos.length} รายการ`); } catch (err) { say('err', esc(err.message)); }
+    return;
+  }
+  const b = e.target.closest('[data-do]'); if (!b) return;
+  if (b.dataset.ask && !confirm(b.dataset.ask)) return;
+  const box = b.closest('.pcard'), f = (k) => { const x = box && box.querySelector(`[data-f="${k}"]`); return x ? x.value : ''; };
+  const no = b.dataset.no, a = b.dataset.do, body = { action: a, note: f('note') };
+  if (a.startsWith('pr_')) body.prNo = no; else body.rbNo = no;
+  if (b.dataset.v) body.decision = b.dataset.v;
+  if (a === 'pr_manager') body.budgetCategory = f('cat');
+  if (a === 'pr_order') Object.assign(body, { poNo: f('po'), actualAmount: f('actual'), vendor: f('vendor') });
+  if (a === 'rb_resubmit') { const inp = box.querySelector('[data-f="file"]'); const file = inp && inp.files[0]; if (file) body.file = { name: file.name, type: file.type, data: await readB64(file) }; }
+  box && box.querySelectorAll('button,input,select').forEach((x) => { x.disabled = true; });
+  try {
+    const d = await post(body); await load();
+    const L = { pr_cancel: 'ยกเลิก PR แล้ว', pr_manager: body.decision === 'approve' ? 'อนุมัติแล้ว ส่งต่อให้บัญชี' : 'บันทึกว่าไม่อนุมัติแล้ว', pr_acct: body.decision === 'approve' ? 'อนุมัติ PR แล้ว' : 'บันทึกว่าไม่อนุมัติแล้ว',
+      pr_order: 'บันทึกว่าสั่งซื้อแล้ว', pr_receive: 'บันทึกว่าได้รับของแล้ว', pr_close: 'ปิด PR แล้ว', rb_resubmit: 'ส่งเบิกคืนใหม่แล้ว นำเอกสารตัวจริงใส่กล่องสีเขียว',
+      rb_docs: `เอกสารครบ รอบจ่าย ${d.payDate || ''}`, rb_return: 'ส่งกลับให้ผู้เบิกแก้แล้ว', rb_reject: 'บันทึกว่าไม่จ่ายคืนแล้ว' };
+    say('ok', `${esc(no)}: ${esc(L[a] || 'บันทึกแล้ว')}`);
+  } catch (err) { say('err', `${esc(no)}: ${esc(err.message)}`); box && box.querySelectorAll('button,input,select').forEach((x) => { x.disabled = false; }); }
+});
+
+// ── Setup ─────────────────────────────────────────────────────────────────
+let SD = [], SC = [];
+function renderSetup() {
+  $('s-dept').innerHTML = `<tr><th>แผนก</th><th>อีเมลหัวหน้าแผนก (คั่นด้วยจุลภาค)</th><th>ใช้งาน</th><th></th></tr>` + SD.map((d, i) => `<tr><td><input data-sd="${i}" data-k="department" value="${esc(d.department)}" aria-label="แผนก"></td><td><input data-sd="${i}" data-k="managers" value="${esc(d.managers)}" placeholder="name@globish.co.th" aria-label="อีเมลหัวหน้าแผนก"></td><td class="ck"><input type="checkbox" data-sd="${i}" data-k="active"${d.active === 'no' ? '' : ' checked'} aria-label="ใช้งาน"></td><td class="x"><button class="btn btn-o btn-sm" data-sdx="${i}" aria-label="ลบ">✕</button></td></tr>`).join('');
+  const dn = SD.map((d) => d.department).filter(Boolean);
+  $('s-cat').innerHTML = `<tr><th>แผนก</th><th>หมวดงบ</th><th>ใช้งาน</th><th></th></tr>` + SC.map((c, i) => `<tr><td><select data-sc="${i}" data-k="department" aria-label="แผนก">${opt('', 'ทุกแผนก', c.department)}${dn.map((n) => opt(n, n, c.department)).join('')}</select></td><td><input data-sc="${i}" data-k="category" value="${esc(c.category)}" aria-label="หมวดงบ"></td><td class="ck"><input type="checkbox" data-sc="${i}" data-k="active"${c.active === 'no' ? '' : ' checked'} aria-label="ใช้งาน"></td><td class="x"><button class="btn btn-o btn-sm" data-scx="${i}" aria-label="ลบ">✕</button></td></tr>`).join('');
+  $('s-def').hidden = SD.length > 0;
+}
+document.addEventListener('input', (e) => { const t = e.target; if (t.dataset.sd !== undefined) SD[t.dataset.sd][t.dataset.k] = t.type === 'checkbox' ? (t.checked ? 'yes' : 'no') : t.value; if (t.dataset.sc !== undefined) SC[t.dataset.sc][t.dataset.k] = t.type === 'checkbox' ? (t.checked ? 'yes' : 'no') : t.value; });
+document.addEventListener('change', (e) => { const t = e.target; if (t.dataset.sd !== undefined && t.dataset.k === 'department') renderSetup(); });
+document.addEventListener('click', (e) => {
+  const x = e.target.closest('[data-sdx],[data-scx]'); if (!x) return;
+  if (x.dataset.sdx !== undefined) SD.splice(+x.dataset.sdx, 1); else SC.splice(+x.dataset.scx, 1);
+  renderSetup();
+});
+$('s-add-d').onclick = () => { SD.push({ department: '', managers: '', active: 'yes' }); renderSetup(); };
+$('s-add-c').onclick = () => { SC.push({ department: '', category: '', active: 'yes' }); renderSetup(); };
+$('s-def').onclick = () => { SD = (S().defaults || []).map((n) => ({ department: n, managers: '', active: 'yes' })); renderSetup(); };
+$('s-save').onclick = async () => {
+  const b = $('s-save'); b.disabled = true;
+  try { const d = await post({ action: 'setup_save', departments: SD, categories: SC }); await load(); say('ok', `บันทึกแล้ว: ${d.departments} แผนก · ${d.categories} หมวดงบ`); } catch (err) { say('err', esc(err.message)); }
+  b.disabled = false;
+};
+
+// ── Load ──────────────────────────────────────────────────────────────────
+async function load() {
+  try {
+    const r = await fetch('/api/purchase', { cache: 'no-store' });
+    if (r.status === 401) { location.href = '/signin.html?next=/pr'; return; }
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
+    D = d;
+    document.querySelector('#tabs [data-t="mgr"]').hidden = !(d.me.manages || []).length;
+    document.querySelector('#tabs [data-t="acct"]').hidden = !d.me.acct;
+    document.querySelector('#tabs [data-t="setup"]').hidden = !d.me.acct;
+    SD = (d.setup.departments || []).map((x) => ({ ...x })); SC = (d.setup.categories || []).map((x) => ({ ...x }));
+    fillForm(); fillRb(); renderMine(); renderMgr(); renderAcct(); renderSetup();
+  } catch (e) { say('err', esc(e.message)); }
+  $('load').hidden = true;
+}
+load().then(() => show(location.hash.slice(1) || ((D.me.manages || []).length && D.prs.some((p) => p.status === 'wait_manager') ? 'mgr' : 'new')));
+</script>
+</body>
+</html>

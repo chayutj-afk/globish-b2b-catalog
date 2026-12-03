@@ -926,9 +926,9 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
     const view = async () => (await call(ACCT, 'GET', '/api/invoice-requests?view=pipeline'))[1];
     const has = (d, k, no) => ((d.checks || {})[k] || []).some((r) => (r.ivNo || r.qtNo) === no);
     const I2 = (no, qt, status, pre) => ({ no, issue: '10/05/2026', until: '09/06/2026', ref: qt, sysRef: qt, status, company: 'บริษัท ตรวจข้อมูล จำกัด', taxId: '0105540006666', branch: '00000', product: 'Package01', novat: '0', vat0: '0', vat7: String(pre), total: String(pre * 1.07) });
-    [s, j] = await call(ACCT, 'POST', '/api/invoice-requests', { action: 'peak_report', kind: 'inv', rows: [I2('IV-20260500091', '', 'เกินเวลารับชำระ', 9100), I2('IV-20260500092', '', 'เกินเวลารับชำระ', 9200), I2('IV-20260500093', '', 'รอชำระ', 9300), I2('IV-20260500094', '', 'รอชำระ', 9400)] });
+    [s, j] = await call(ACCT, 'POST', '/api/invoice-requests', { action: 'peak_report', kind: 'inv', rows: [I2('IV-20260500091', '', 'เกินเวลารับชำระ', 9100), I2('IV-20260500092', '', 'เกินเวลารับชำระ', 9200), I2('IV-20260500093', '', 'รอชำระ', 9300), I2('IV-20260500094', '', 'รอชำระ', 9400), I2('IV-20260500095', '', 'เกินเวลารับชำระ', 9500)] });
     ok(s === 200, 'four more INVs in the report ' + (j.error || ''));
-    setPeak((p) => { for (const n of [91, 92, 93, 94]) p.invoices.push({ id: 'ck' + n, code: 'IV-202605000' + n, status: 'Approve', isVoid: 0, contactCode: 'C1', issuedDate: '20260510', dueDate: '20260609', preTaxAmount: 9000 + n * 100 - 9000, vatAmount: 0, netAmount: 9000, remainAmount: 9000, paymentAmount: n === 93 ? 500 : 0 }); });
+    setPeak((p) => { for (const n of [91, 92, 93, 94, 95]) p.invoices.push({ id: 'ck' + n, code: 'IV-202605000' + n, status: 'Approve', isVoid: 0, contactCode: 'C1', issuedDate: '20260510', dueDate: '20260609', preTaxAmount: 9000 + n * 100 - 9000, vatAmount: 0, netAmount: 9000, remainAmount: 9000, paymentAmount: n === 93 ? 500 : 0 }); });
     let d = await view(); ok(has(d, 'peakOnly', 'IV-20260500091') && has(d, 'noQt', 'IV-20260500091'), 'they show as "in PEAK, not in the AR book" and "no QT"');
     // import into the AR book
     [s, j] = await fix(BEE, { kind: 'import_book', ivNo: 'IV-20260500091' }); ok(s === 403, 'sales cannot use the card');
@@ -945,6 +945,12 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
     ok(db().SyncLog.some((l) => l.event === 'peak_void' && l.reference === 'IV-20260500092' && /ออกซ้ำกับใบอื่น/.test(l.detail) && /acct@/.test(l.detail)), 'who voided and why is in the log');
     d = await view(); ok(!has(d, 'peakOnly', 'IV-20260500092') && !db().PeakInvoices.some((r) => r.ivNo === 'IV-20260500092'), 'the voided INV is off the stored report');
     [s, j] = await fix(ACCT, { kind: 'void_peak', ivNo: 'IV-20260500092', note: 'อีกครั้ง' }); ok(s === 404, 'not twice');
+    // voided in PEAK after the report was uploaded: the report follows PEAK, nothing is sent
+    setPeak((p) => { const x = p.invoices.find((v) => v.id === 'ck95'); x.status = 'Voided'; x.isVoid = 1; });
+    const before = (peak().voided || []).length;
+    [s, j] = await fix(ACCT, { kind: 'void_peak', ivNo: 'IV-20260500095', note: 'ผู้บริหารขอ Hold ไว้ก่อน' });
+    ok(s === 200 && j.already && (peak().voided || []).length === before, 'an INV already voided in PEAK is taken off the report, no void call ' + (j.error || ''));
+    d = await view(); ok(!has(d, 'peakOnly', 'IV-20260500095') && db().SyncLog.some((l) => l.event === 'peak_void_seen' && l.reference === 'IV-20260500095'), 'it leaves the list and the log says why');
     // looked at, nothing to change — survives a new upload
     [s, j] = await fix(ACCT, { kind: 'dismiss', ivNo: 'IV-20260500094' }); ok(s === 400, 'a note is needed');
     [s, j] = await fix(ACCT, { kind: 'dismiss', ivNo: 'IV-20260500094', note: 'รอ PO ลูกค้า' }); ok(s === 200, 'marked as checked');

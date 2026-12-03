@@ -712,10 +712,14 @@ async function pipelineView(req, res, user) {
   const today = ar.todayMs();
   const invs = rows.filter((r) => r.ivNo).map((r) => ({ ...ar.enrich(r, today), preVatN: ar.num(r.preVat) }));
   const canUpload = isOp(user) || can(user, 'users');
-  res.status(200).json({ ok: true, pipeline: sp.pipeline({ reqs, invs, pq, pi, sees, today }), invMonths: sp.invoiceMonths(invs.filter(sees), today, { pi, known: invs, sees }),
+  // INVs accounting marked as cancelled in PEAK are left out of every figure; the check lists them on their own.
+  const piLive = pi.filter((r) => !rep.isVoided(r));
+  let checks;
+  if (canUpload) { checks = require('../lib/peak-check/checks').checks(invs, piLive, pq); if (checks) checks.voided = rep.voidedList(pi); }
+  res.status(200).json({ ok: true, pipeline: sp.pipeline({ reqs, invs, pq, pi: piLive, sees, today }), invMonths: sp.invoiceMonths(invs.filter(sees), today, { pi: piLive, known: invs, sees }),
     reports: { qt: rep.reportInfo(pq, 'qtNo'), inv: rep.reportInfo(pi, 'ivNo') }, canUpload, rules: { staleDays: sp.STALE_DAYS, dupDays: sp.DUP_DAYS },
     // PEAK's invoice report against the AR book: for the people who keep both (accounting, admins).
-    checks: canUpload ? require('../lib/peak-check/checks').checks(invs, pi, pq) : undefined, appSince: sp.appSince(reqs) });
+    checks, appSince: sp.appSince(reqs) });
 }
 
 // PEAK's quotation / invoice report (Excel), read in the browser and sent as rows: stored on the PeakQuotes / PeakInvoices
@@ -746,7 +750,8 @@ async function peakReport(req, res, user) {
 //   cancel_book  INV is no longer an approved document in PEAK → cancel it in the AR book
 //   link_qt      INV has no QT number → say which QT it belongs to, or that it has none ('NONE'); kept in the app only
 //   qt_review    QT accepted long ago without an INV → still open / not closed
-//   dismiss      looked at, nothing to change (with a note); undismiss brings it back
+//   peak_voided  INV was cancelled in PEAK (accounting's word; the API may still say Draft) → leaves every figure
+//   dismiss      looked at, nothing to change (with a note); undismiss brings it back (also undoes peak_voided)
 // Paid / amount differences use the existing "อัปเดตจาก PEAK" (ar_refresh).
 async function salesFix(req, res, user) {
   checkOrigin(req);
@@ -785,6 +790,20 @@ async function salesFix(req, res, user) {
   }
   if (!p) throw bad(`ไม่พบ ${ivNo} ในรายงานใบแจ้งหนี้ที่อัปโหลด`, 404);
 
+  // Accounting says the INV was cancelled in PEAK. PEAK's API can still call it a Draft (and several documents can share
+  // the number), so this is accounting's word. Nothing is sent to PEAK; the INV only leaves the Sales Desk figures.
+  if (kind === 'peak_voided') {
+    if (!note) throw bad('ใส่หมายเหตุ เช่น ใครยกเลิกใน PEAK หรือเพราะอะไร');
+    if (a && !closed(a)) throw bad(`${ivNo} ยังใช้งานอยู่ในหน้าติดตามหนี้ ให้ยกเลิกผ่านคำขอแก้ไขของใบนั้นก่อน`, 409);
+    if (peak.mode() !== 'off') {
+      // A PEAK failure stops here: "could not ask" must never pass as "cancelled".
+      const iv = await peak.findInvoiceByCode(ivNo);
+      if (ps.isApproved(iv)) throw bad(`PEAK ยังเห็น ${ivNo} เป็นใบที่อนุมัติอยู่ ตรวจใน PEAK อีกครั้ง ถ้าจะยกเลิกจริง ใช้ "Void ใน PEAK…"`, 409);
+    }
+    await hub.updateRow('PeakInvoices', p._row, { review: `void|${who}|${at}|${note}` });
+    await hub.log('catalog', 'peak_void_seen', ivNo, `${user.email} · แจ้งว่ายกเลิกใน PEAK แล้ว เอาออกจากตัวเลขใน Sales Desk · ${note}`).catch(() => null);
+    return res.status(200).json({ ok: true, kind, ivNo });
+  }
   if (kind === 'dismiss' || kind === 'undismiss') {
     if (kind === 'dismiss' && !note) throw bad('ใส่หมายเหตุว่าตรวจแล้วเป็นอย่างไร');
     await hub.updateRow('PeakInvoices', p._row, { review: kind === 'dismiss' ? `ok|${who}|${at}|${note}` : '' });

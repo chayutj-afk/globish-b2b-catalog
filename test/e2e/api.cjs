@@ -957,6 +957,20 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
     [s, j] = await call(ACCT, 'POST', '/api/invoice-requests', { action: 'peak_report', kind: 'inv', rows: [I2('IV-20260500094', '', 'รอชำระ', 9400)] });
     d = await view(); ok(!has(d, 'peakOnly', 'IV-20260500094') && has(d, 'reviewed', 'IV-20260500094'), 'it stays off the list after a new upload, and is listed as checked');
     [s, j] = await fix(ACCT, { kind: 'undismiss', ivNo: 'IV-20260500094' }); d = await view(); ok(has(d, 'peakOnly', 'IV-20260500094'), 'and can be brought back');
+    // cancelled in PEAK, but PEAK's API still calls it a Draft: accounting marks it, nothing goes to PEAK
+    [s, j] = await call(ACCT, 'POST', '/api/invoice-requests', { action: 'peak_report', kind: 'inv', rows: [I2('IV-20260500096', '', 'เกินเวลารับชำระ', 9600)] });
+    setPeak((p) => { p.invoices.push({ id: 'ck96', code: 'IV-20260500096', status: 'Draft', isVoid: 0, contactCode: 'C1', issuedDate: '20260510', dueDate: '20260609', preTaxAmount: 9600, vatAmount: 672, netAmount: 10272, remainAmount: 10272, paymentAmount: 0 }); });
+    const nv = (peak().voided || []).length;
+    [s, j] = await fix(BEE, { kind: 'peak_voided', ivNo: 'IV-20260500096', note: 'x' }); ok(s === 403, 'sales cannot mark it');
+    [s, j] = await fix(ACCT, { kind: 'peak_voided', ivNo: 'IV-20260500096' }); ok(s === 400, 'a note is needed');
+    [s, j] = await fix(ACCT, { kind: 'peak_voided', ivNo: 'IV-20260500094', note: 'x' }); ok(s === 409 && /อนุมัติ/.test(j.error), 'an INV PEAK still calls approved is not marked: ' + j.error);
+    [s, j] = await fix(ACCT, { kind: 'peak_voided', ivNo: 'IV-20260500091', note: 'x' }); ok(s === 409 && /หน้าติดตามหนี้/.test(j.error), 'an INV live in the AR book is not marked');
+    [s, j] = await fix(ACCT, { kind: 'peak_voided', ivNo: 'IV-20260500096', note: 'ยกเลิกใน PEAK 1 ธ.ค.' }); ok(s === 200 && (peak().voided || []).length === nv, 'marked as cancelled in PEAK, no PEAK call ' + (j.error || ''));
+    d = await view(); ok(!has(d, 'peakOnly', 'IV-20260500096') && has(d, 'voided', 'IV-20260500096') && db().SyncLog.some((l) => l.event === 'peak_void_seen' && l.reference === 'IV-20260500096'), 'it leaves the check, is listed as cancelled, and the log says who');
+    ok(!(d.invMonths || []).some((o) => o.pk && o.inv === 9600), 'and it is not counted on the sales page');
+    [s, j] = await call(ACCT, 'POST', '/api/invoice-requests', { action: 'peak_report', kind: 'inv', rows: [I2('IV-20260500096', '', 'เกินเวลารับชำระ', 9600)] });
+    d = await view(); ok(!has(d, 'peakOnly', 'IV-20260500096') && has(d, 'voided', 'IV-20260500096'), 'a new upload does not bring it back');
+    [s, j] = await fix(ACCT, { kind: 'undismiss', ivNo: 'IV-20260500096' }); d = await view(); ok(has(d, 'peakOnly', 'IV-20260500096') && !has(d, 'voided', 'IV-20260500096'), 'and the mark can be undone');
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

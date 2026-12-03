@@ -195,6 +195,9 @@ function renderChecks() {
   if ((c.noQt || []).length) extra.push(`<details class="ck"><summary>INV ที่ไม่มีเลข QT อ้างอิง <b>${c.noQt.length} ใบ</b></summary><p class="small">ออกโดยไม่มี QT จริง หรือลืมใส่เลข QT ในช่องอ้างอิงของ PEAK · ใบกลุ่มนี้ไม่ถูกนับในตาราง QT</p>
     <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th>สถานะใน PEAK</th><th>ยอดก่อน VAT</th><th>แก้ไข</th></tr>
     ${c.noQt.slice(0, 60).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td>${r.peak ? esc(r.peak.status) : '–'}</td><td>${cell(r.peak)}</td><td class="ac">${acts('noQt', r)}</td></tr>`).join('')}</table></div></details>`);
+  if ((c.voided || []).length) extra.push(`<details class="ck"><summary>ยกเลิกใน PEAK แล้ว (เอาออกจากตัวเลข) <b>${c.voided.length} ใบ</b></summary><p class="small">ฝ่ายบัญชีแจ้งว่าใบเหล่านี้ถูกยกเลิกใน PEAK แล้ว จึงไม่นับในยอดขายและการตรวจข้อมูล แม้อัปโหลดรายงานใหม่</p>
+    <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th>ยอดก่อน VAT</th><th style="text-align:left">ผู้แจ้ง · เวลา · หมายเหตุ</th><th></th></tr>
+    ${c.voided.slice(0, 100).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td>${fmt0(r.preVat)}</td><td style="text-align:left;white-space:normal">${esc(r.note)}</td><td class="ac"><div class="act"><button type="button" data-act="undismiss">นำกลับมาตรวจ</button></div></td></tr>`).join('')}</table></div></details>`);
   if ((c.reviewed || []).length) extra.push(`<details class="ck"><summary>ตรวจแล้ว ไม่ต้องแก้ <b style="color:var(--ok-ink)">${c.reviewed.length} ใบ</b></summary><p class="small">ใบที่ฝ่ายบัญชีตรวจแล้วและบันทึกว่าไม่ต้องแก้ จะไม่ขึ้นในรายการข้างบนอีก แม้อัปโหลดรายงานใหม่</p>
     <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th style="text-align:left">ผู้ตรวจ · เวลา · หมายเหตุ</th><th></th></tr>
     ${c.reviewed.slice(0, 100).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td style="text-align:left;white-space:normal">${esc(r.note)}</td><td class="ac"><div class="act"><button type="button" data-act="undismiss">นำกลับมาตรวจ</button></div></td></tr>`).join('')}</table></div></details>`);
@@ -204,7 +207,7 @@ const BOOK_ST = { Paid: 'รับเงินแล้ว', Outstanding: 'ค�
 // What accounting can do about one line of the check. Anything that writes asks once more in the row itself.
 const B = (act, label, cls = '') => `<button type="button" data-act="${act}"${cls ? ` class="${cls}"` : ''}>${label}</button>`;
 function acts(k, r) {
-  const a = k === 'peakOnly' || k === 'oldOpen' ? [r.cancelledInBook ? '' : B('import', 'นำเข้าหน้าตามหนี้'), B('void', 'Void ใน PEAK…', 'dg'), B('dismiss', 'ตรวจแล้ว ไม่ต้องแก้…')]
+  const a = k === 'peakOnly' || k === 'oldOpen' ? [r.cancelledInBook ? '' : B('import', 'นำเข้าหน้าตามหนี้'), B('gone', 'ยกเลิกใน PEAK แล้ว…'), B('void', 'Void ใน PEAK…', 'dg'), B('dismiss', 'ตรวจแล้ว ไม่ต้องแก้…')]
     : k === 'bookOnly' ? [B('cancel', 'ยกเลิกในหน้าตามหนี้…')]
     : k === 'paidInPeak' ? [B('pull', 'ดึงการรับเงินจาก PEAK')]
     : k === 'paidInBook' ? ['<a class="b" href="/ar">ออกใบเสร็จที่หน้าตามหนี้ →</a>', B('dismiss', 'ตรวจแล้ว ไม่ต้องแก้…')]
@@ -221,6 +224,7 @@ const ACTS = {
   undismiss: { send: (no) => ({ kind: 'undismiss', ivNo: no }), done: 'นำกลับมาในรายการตรวจแล้ว' },
   void: { ask: 'เหตุผลที่ void *', need: true, go: 'ยืนยัน Void ใน PEAK', warn: 'Void ใน PEAK ย้อนกลับไม่ได้ ระบบจะตรวจก่อนว่าใบนี้ยังอนุมัติอยู่และไม่มีการรับชำระ', send: (no, v) => ({ kind: 'void_peak', ivNo: no, note: v }), done: 'Void ใน PEAK แล้ว' },
   cancel: { ask: 'หมายเหตุ (ถ้ามี)', go: 'ยืนยันยกเลิกในหน้าตามหนี้', warn: 'ระบบจะตรวจกับ PEAK ก่อนว่าใบนี้ไม่ใช่ใบที่อนุมัติอยู่แล้ว ใบจะออกจากยอดค้างรับ', send: (no, v) => ({ kind: 'cancel_book', ivNo: no, note: v }), done: 'ยกเลิกในหน้าตามหนี้แล้ว' },
+  gone: { ask: 'ยกเลิกเมื่อไร / โดยใคร / เพราะอะไร *', need: true, go: 'เอาออกจากรายการ', warn: 'ใช้เมื่อใบนี้ถูกยกเลิกใน PEAK ไปแล้ว ระบบไม่ส่งอะไรไป PEAK แค่เอาใบนี้ออกจากตัวเลขทุกหน้าใน Sales Desk (กดนำกลับได้)', send: (no, v) => ({ kind: 'peak_voided', ivNo: no, note: v }), done: 'เอาออกจากรายการแล้ว' },
   dismiss: { ask: 'ตรวจแล้วเป็นอย่างไร *', need: true, go: 'บันทึก', send: (no, v) => ({ kind: 'dismiss', ivNo: no, note: v }), done: 'บันทึกว่าตรวจแล้ว' },
   link: { ask: 'เลข QT เช่น QO-20260300044 *', need: true, go: 'ผูกกับ QT นี้', send: (no, v) => ({ kind: 'link_qt', ivNo: no, qtNo: v }), done: 'ผูกกับ QT แล้ว' },
   qopen: { qt: true, send: (no) => ({ kind: 'qt_review', qtNo: no, as: 'open' }), done: 'บันทึกว่ายังเปิดอยู่' },

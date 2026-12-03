@@ -826,7 +826,14 @@ async function salesFix(req, res, user) {
     live();
     const iv = await peak.findInvoiceByCode(ivNo);
     if (!iv || !iv.id) throw bad(`ไม่พบ ${ivNo} ใน PEAK`, 404);
-    if (!ps.isApproved(iv)) throw bad(`${ivNo} ไม่ใช่ใบที่อนุมัติอยู่ใน PEAK แล้ว (อาจถูก void ไปแล้ว)`, 409);
+    // Already voided in PEAK (the uploaded report is older than the void): PEAK is the truth, so the stored report
+    // follows it and the check stops listing the INV. Nothing is sent to PEAK.
+    if (ps.isVoid(iv)) {
+      await hub.log('catalog', 'peak_void_seen', ivNo, `${user.email} · ถูก void ใน PEAK ไปแล้ว เอาออกจากรายงานที่เก็บไว้ · ${note}`).catch(() => null);
+      await hub.replaceTable('PeakInvoices', pi.filter((x) => x !== p));
+      return res.status(200).json({ ok: true, kind, voided: ivNo, already: true, changes: ['ใบนี้ถูก void ใน PEAK ไปก่อนแล้ว ระบบเอาออกจากรายการให้ ไม่ได้ส่งอะไรไป PEAK'] });
+    }
+    if (!ps.isApproved(iv)) throw bad(`${ivNo} ยังไม่ได้อนุมัติใน PEAK (สถานะ ${iv.status || '-'}) void จากตรงนี้ไม่ได้`, 409);
     if (ar.num(iv.paymentAmount) > 0 || (iv.paidPayments || []).length) throw bad(`${ivNo} มีการรับชำระใน PEAK แล้ว void จากตรงนี้ไม่ได้ ให้จัดการการรับชำระใน PEAK ก่อน`, 409);
     await peak.voidInvoice(iv.id);
     // The INV is gone from PEAK's live documents: take it off the stored report so the check stops listing it.

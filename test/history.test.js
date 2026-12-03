@@ -48,3 +48,22 @@ test('history: reject reason, payment joins its INV, batch line shown once, unkn
   // The timeline of INV 1: requested → draft → issued in PEAK → paid.
   assert.deepStrictEqual(entries.filter((e) => e.thread === 'I:INVREQ-1-1').sort((a, b) => a.ts - b.ts).map((e) => e.ev), ['invoice_requested', 'iv_live_draft', 'invoice_Edit', 'pay_confirm']);
 });
+
+test('history: originals asked for and sent are their own kind, with tracking number and address', () => {
+  const r = build({
+    log: [
+      { at: '02/12/2026 10:00', source: 'catalog', event: 'original_requested', reference: 'IVR-1', detail: 'bee@globish.co.th' },
+      { at: '03/12/2026 15:20', source: 'catalog', event: 'original_sent', reference: 'IVR-1', detail: 'acct@globish.co.th · EF123456789TH' },
+      { at: '03/12/2026 16:00', source: 'catalog', event: 'rt_sent', reference: 'RTR-1', detail: 'acct@globish.co.th · TH999' },
+    ],
+    reqs: [], edits: [], pays: [], users: [{ email: 'acct@globish.co.th', name: 'Earn', role: 'op' }],
+    ivs: [{ ivRequestId: 'IVR-1', peakIvNo: 'IV-20261200001', company: 'ACME', originalStatus: 'sent', originalAddress: 'คุณเอ · 1 ถนน', trackingNo: 'EF123456789TH', originalSentAt: '03/12/2026 15:20' }],
+    rts: [{ rtRequestId: 'RTR-1', peakRtNo: 'RT-1', billName: 'คุณบี', sentStatus: 'sent', deliveryAddress: 'คุณบี · 2 ถนน', trackingNo: 'TH999', sentAt: '03/12/2026 16:00' }],
+  });
+  const main = r.entries.filter((e) => e.main);
+  assert.deepStrictEqual(main.map((e) => [e.ev, e.kind]), [['rt_sent', 'post'], ['original_sent', 'post'], ['original_requested', 'post']]);
+  assert.strictEqual(main[1].extra, 'เลขพัสดุ EF123456789TH');
+  assert.strictEqual(main[1].by, 'Earn');
+  assert.deepStrictEqual(r.threads['I:IVR-1'].post, { status: 'sent', address: 'คุณเอ · 1 ถนน', tracking: 'EF123456789TH', sentAt: '03/12/2026 15:20' });
+  assert.strictEqual(r.threads['R:RTR-1'].post.tracking, 'TH999');
+});

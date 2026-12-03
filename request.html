@@ -307,7 +307,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
   <div id="pend-hist" hidden>
     <div class="hbar"><input type="search" id="h-q" placeholder="ค้นหา ชื่อลูกค้า เลขเอกสาร หรือเลขคำขอ" aria-label="ค้นหาในประวัติ" oninput="histRender(1)">
       <select class="sel" id="h-days" aria-label="ช่วงเวลา" onchange="histRender(1)"><option value="0">วันนี้</option><option value="6" selected>7 วันล่าสุด</option><option value="29">30 วันล่าสุด</option><option value="-1">ทั้งหมด</option></select>
-      <select class="sel" id="h-kind" aria-label="ประเภทเอกสาร" onchange="histRender(1)"><option value="">ทุกประเภทเอกสาร</option><option value="qt">ใบเสนอราคา</option><option value="inv">ใบแจ้งหนี้</option><option value="rt">ใบเสร็จ</option><option value="edit">ขอแก้ไข</option><option value="pay">แจ้งรับเงิน</option></select>
+      <select class="sel" id="h-kind" aria-label="ประเภทเอกสาร" onchange="histRender(1)"><option value="">ทุกประเภทเอกสาร</option><option value="qt">ใบเสนอราคา</option><option value="inv">ใบแจ้งหนี้</option><option value="post">ส่งเอกสารตัวจริง</option><option value="rt">ใบเสร็จ</option><option value="edit">ขอแก้ไข</option><option value="pay">แจ้งรับเงิน</option></select>
       <select class="sel" id="h-who" aria-label="ผู้ทำรายการ" onchange="histRender(1)"><option value="">ทุกคน</option></select></div>
     <div class="hchips" id="h-chips" role="group" aria-label="กรองตามผล"></div>
     <div id="h-list" aria-live="polite"><div class="empty">กำลังโหลด...</div></div>
@@ -1808,12 +1808,12 @@ async function histLoad() {
 }
 // YYYYMMDD (Bangkok) of n days ago.
 const hDay = (n) => { const t = new Date(Date.now() + 7 * 3600e3 - n * 864e5); return t.getUTCFullYear() * 1e4 + (t.getUTCMonth() + 1) * 100 + t.getUTCDate(); };
-const H_KIND = { qt: 'ใบเสนอราคา', inv: 'ใบแจ้งหนี้', rt: 'ใบเสร็จ', edit: 'ขอแก้ไข', pay: 'แจ้งรับเงิน' };
+const H_KIND = { qt: 'ใบเสนอราคา', inv: 'ใบแจ้งหนี้', rt: 'ใบเสร็จ', edit: 'ขอแก้ไข', pay: 'แจ้งรับเงิน', post: 'เอกสารตัวจริง' };
 const hIcon = (e) => (e.cls === 'green' ? '✓ ' : e.cls === 'red' ? (/_reject$/.test(e.ev) ? '↩ ' : '✕ ') : '');
 const hThread = (e) => (HIST.threads[e.thread] || {});
 // One line under the customer name: which document, and why it was sent back.
 function hSub(e) {
-  const t = hThread(e), p = [H_KIND[e.kind]];
+  const t = hThread(e), p = [e.kind === 'post' && t.kind ? H_KIND[t.kind] + ' ตัวจริง' : H_KIND[e.kind]];
   if (t.doc) p.push(t.doc); if (t.installment) p.push(/งวด/.test(t.installment) ? t.installment : 'งวด ' + t.installment);
   if (e.n) p.push(`รวม ${e.n} ใบในคำขอเดียวกัน`);
   if (e.extra && e.extra !== t.doc) p.push(e.extra);
@@ -1865,6 +1865,7 @@ function histDetail(e, t) {
   const iv = t.kind === 'inv' && /^IV-/i.test(t.doc || '') ? t.doc : '';
   return `<div class="hdet"><div><h4>ลำดับเหตุการณ์ของเอกสารนี้</h4><ol class="htl">${tl.map((x) => `<li${x === e ? ' class="me"' : ''}>${esc(x.label)}<small>${esc(x.at)} · ${esc(x.by)} (${esc(x.role)})</small></li>`).join('')}</ol></div>
     <div><h4>${t.kind === 'edit' ? 'รายละเอียดที่ขอแก้' : 'หมายเหตุจากเซล'}${t.sales ? ' · ' + esc(t.sales) : ''}</h4>${t.note ? `<div class="hnote nt">${esc(t.note)}</div>` : '<div class="small">ไม่มีหมายเหตุ</div>'}
+    ${t.post ? `<h4 style="margin-top:12px">การส่งตัวจริง</h4><div class="hnote">${t.post.status === 'sent' ? `ส่งแล้ว${t.post.sentAt ? ' ' + esc(t.post.sentAt) : ''}${t.post.tracking ? ' · เลขพัสดุ <b>' + esc(t.post.tracking) + '</b>' : ' · ไม่ได้ใส่เลขพัสดุ'}` : 'ยังไม่ได้ส่ง'}${t.post.address ? '<br>ส่งถึง: ' + esc(t.post.address) : ''}</div>` : ''}
     ${e.reason ? `<h4 style="margin-top:12px">เหตุผลที่ตีกลับ</h4><div class="hnote">${esc(e.reason)}</div>` : ''}
     <div class="hact">${t.note ? '<button class="btn btn-o btn-sm" type="button" onclick="histCopy(this)">📋 คัดลอกหมายเหตุ</button>' : ''}${ok(t.link) ? `<a class="btn btn-o btn-sm" href="${esc(t.link)}" target="_blank" rel="noopener">เปิดเอกสารใน PEAK ↗</a>` : ''}${iv ? `<a class="btn btn-g btn-sm" href="/ar#q=${encodeURIComponent(iv)}">ดูในติดตามหนี้</a>` : ''}</div>
     ${t.amount && t.amountNote ? `<div class="small" style="margin-top:8px">ยอด ${fmt(t.amount)} (${esc(t.amountNote)})${t.qt ? ' · จาก ' + esc(t.qt) : ''}${t.ref ? ' · อ้างอิง ' + esc(t.ref) : ''}</div>` : ''}</div></div>`;

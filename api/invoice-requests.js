@@ -1647,7 +1647,8 @@ async function updateReceipt(req, res, user) {
   const owner = ['rt_issued', 'rt_reject'].includes(b.action) ? await notify.at(row.requestedBy, row.salesName) : '';
   const tell = { rt_issued: () => `🧾 ใบเสร็จ ${text(b.peakRtNo, 40).toUpperCase()} ออกแล้ว · ${notify.co(row.billName)} · ${owner} · ${notify.link('mine', undefined, { t: 'rt', q: text(b.peakRtNo, 40).toUpperCase() })}`,
     rt_reject: () => `↩️ ตีกลับคำขอใบเสร็จ · ${notify.co(row.billName)} · ${owner} · ${notify.link('mine', undefined, { t: 'rt', q: row.rtRequestId })}\nเหตุผล: ${notify.why(note)}` }[b.action];
-  await Promise.all([hub.log('catalog', b.action, row.rtRequestId, `${user.email}${note ? ' · ' + note : ''}`), tell ? notify.chat(tell()) : null]);
+  const said = b.action === 'rt_sent' ? text(b.trackingNo, 60) : note; // receipts sent: the tracking number, as for INV originals
+  await Promise.all([hub.log('catalog', b.action, row.rtRequestId, `${user.email}${said ? ' · ' + said : ''}`), tell ? notify.chat(tell()) : null]);
   res.status(200).json({ ok: true });
 }
 

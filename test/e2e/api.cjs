@@ -971,6 +971,23 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
     [s, j] = await call(ACCT, 'POST', '/api/invoice-requests', { action: 'peak_report', kind: 'inv', rows: [I2('IV-20260500096', '', 'เกินเวลารับชำระ', 9600)] });
     d = await view(); ok(!has(d, 'peakOnly', 'IV-20260500096') && has(d, 'voided', 'IV-20260500096'), 'a new upload does not bring it back');
     [s, j] = await fix(ACCT, { kind: 'undismiss', ivNo: 'IV-20260500096' }); d = await view(); ok(has(d, 'peakOnly', 'IV-20260500096') && !has(d, 'voided', 'IV-20260500096'), 'and the mark can be undone');
+    // in the AR book, not in the report: pull from PEAK when the report is older; or checked, nothing to change
+    { const hubm = require('../../lib/core/hub'); process.env.HUB_MODE = 'mock'; process.env.HUB_MOCK_FILE = '/tmp/sales-desk-e2e/db.json';
+      await hubm.appendRows('Invoices', [{ ivNo: 'IV-20260500097', issueDate: '09/05/2026', segment: 'B2B', company: 'บริษัท ไม่อยู่ใน PEAK จำกัด', taxId: '0105540000097', preVat: '1000', creditTermDays: '30', whtRate: '0', docStatus: 'Active', source: 'legacy' }]);
+      const bk = db().Invoices.find((r) => r.ivNo === 'IV-20260500097');
+      d = await view(); ok(bk && has(d, 'bookOnly', bk.ivNo), 'an AR-book INV missing from the report is listed: ' + (bk && bk.ivNo));
+      setPeak((p) => { p.invoices.push({ id: 'bk1', code: bk.ivNo, status: 'Draft', isVoid: 0, issuedDate: '20260510', dueDate: '20260609', preTaxAmount: 1000, netAmount: 1070, remainAmount: 1070, paymentAmount: 0 }); });
+      [s, j] = await fix(ACCT, { kind: 'pull_peak', ivNo: bk.ivNo }); ok(s === 409, 'a Draft in PEAK is not pulled: ' + j.error);
+      [s, j] = await fix(ACCT, { kind: 'book_ok', ivNo: bk.ivNo }); ok(s === 400, 'a note is needed');
+      [s, j] = await fix(ACCT, { kind: 'book_ok', ivNo: bk.ivNo, note: 'void ใน PEAK แล้ว รับเงินด้วยใบอื่น' }); ok(s === 200, 'checked, nothing to change ' + (j.error || ''));
+      d = await view(); ok(!has(d, 'bookOnly', bk.ivNo) && has(d, 'reviewed', bk.ivNo) && !has(d, 'peakOnly', bk.ivNo) && !has(d, 'noQt', bk.ivNo), 'it leaves the list and shows as checked, and the stub is not a PEAK INV');
+      [s, j] = await fix(ACCT, { kind: 'undismiss', ivNo: bk.ivNo }); d = await view(); ok(has(d, 'bookOnly', bk.ivNo) && !db().PeakInvoices.some((x) => x.ivNo === bk.ivNo), 'undo takes the stub off');
+      setPeak((p) => { const x = p.invoices.find((v) => v.id === 'bk1'); x.status = 'Approve'; });
+      [s, j] = await fix(ACCT, { kind: 'book_ok', ivNo: bk.ivNo, note: 'x' }); ok(s === 409 && /ตรวจกับ PEAK/.test(j.error), 'an INV approved in PEAK is pulled, not dismissed');
+      [s, j] = await fix(ACCT, { kind: 'pull_peak', ivNo: bk.ivNo }); ok(s === 200, 'pulled from PEAK ' + (j.error || ''));
+      const pr = db().PeakInvoices.find((x) => x.ivNo === bk.ivNo); ok(pr && pr.issueDate === '10/05/2026' && Number(pr.preVat) === 1000 && /รอชำระ|เกินเวลา/.test(pr.status), 'the report row is made from PEAK ' + JSON.stringify(pr && [pr.issueDate, pr.preVat, pr.status]));
+      d = await view(); ok(!has(d, 'bookOnly', bk.ivNo), 'and it leaves the list');
+      [s, j] = await fix(ACCT, { kind: 'pull_peak', ivNo: bk.ivNo }); ok(s === 409, 'not twice'); }
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

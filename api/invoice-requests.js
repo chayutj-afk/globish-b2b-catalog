@@ -713,9 +713,13 @@ async function pipelineView(req, res, user) {
   const invs = rows.filter((r) => r.ivNo).map((r) => ({ ...ar.enrich(r, today), preVatN: ar.num(r.preVat) }));
   const canUpload = isOp(user) || can(user, 'users');
   // INVs accounting marked as cancelled in PEAK are left out of every figure; the check lists them on their own.
-  const piLive = pi.filter((r) => !rep.isVoided(r));
+  const piLive = pi.filter((r) => !rep.hidden(r));
   let checks;
-  if (canUpload) { checks = require('../lib/peak-check/checks').checks(invs, piLive, pq); if (checks) checks.voided = rep.voidedList(pi); }
+  if (canUpload) {
+    const notes = rep.bookNotes(pi);
+    checks = require('../lib/peak-check/checks').checks(invs, piLive, pq, new Set(notes.map((r) => r.ivNo)));
+    if (checks) { checks.voided = rep.voidedList(pi); checks.reviewed = checks.reviewed.concat(notes); }
+  }
   res.status(200).json({ ok: true, pipeline: sp.pipeline({ reqs, invs, pq, pi: piLive, sees, today }), invMonths: sp.invoiceMonths(invs.filter(sees), today, { pi: piLive, known: invs, sees }),
     reports: { qt: rep.reportInfo(pq, 'qtNo'), inv: rep.reportInfo(pi, 'ivNo') }, canUpload, rules: { staleDays: sp.STALE_DAYS, dupDays: sp.DUP_DAYS },
     // PEAK's invoice report against the AR book: for the people who keep both (accounting, admins).
@@ -750,13 +754,15 @@ async function peakReport(req, res, user) {
 //   cancel_book  INV is no longer an approved document in PEAK → cancel it in the AR book
 //   link_qt      INV has no QT number → say which QT it belongs to, or that it has none ('NONE'); kept in the app only
 //   qt_review    QT accepted long ago without an INV → still open / not closed
+//   pull_peak    INV is in the AR book, not in the report → read it from PEAK's API into the stored report
+//   book_ok      INV is in the AR book, not in PEAK, and stays as it is (note); undismiss takes the verdict back
 //   peak_voided  INV was cancelled in PEAK (accounting's word; the API may still say Draft) → leaves every figure
 //   dismiss      looked at, nothing to change (with a note); undismiss brings it back (also undoes peak_voided)
 // Paid / amount differences use the existing "อัปเดตจาก PEAK" (ar_refresh).
 async function salesFix(req, res, user) {
   checkOrigin(req);
   if (!(isOp(user) || can(user, 'users'))) throw bad('เฉพาะฝ่ายบัญชีหรือผู้ดูแลระบบ', 403);
-  const peak = require('../lib/core/peak'), ps = require('../lib/peak-check/peaksync');
+  const peak = require('../lib/core/peak'), ps = require('../lib/peak-check/peaksync'), rep0 = require('../lib/peak-check/reports');
   const b = req.body || {}, kind = text(b.kind, 20), note = text(b.note, 300), at = hub.sheetDateTime(), who = user.name || user.email;
   const upNo = (v) => String(v || '').trim().toUpperCase();
   const live = () => { if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503); };
@@ -775,6 +781,25 @@ async function salesFix(req, res, user) {
   const p = pi.find((x) => upNo(x.ivNo) === ivNo), a = invs.find((x) => upNo(x.ivNo) === ivNo);
   const closed = (x) => ['Cancelled', 'Replaced'].includes(x.docStatus);
 
+  // In the AR book, not in PEAK's report. Either the report is older than the INV (pull it from PEAK's API), or
+  // accounting looked and nothing has to change (a stub row "book|…" keeps the verdict through new uploads).
+  if (kind === 'pull_peak' || kind === 'book_ok') {
+    if (!a) throw bad(`ไม่พบ ${ivNo} ในหน้าติดตามหนี้`, 404);
+    if (p && !rep0.isBookNote(p)) throw bad(`${ivNo} อยู่ในรายงาน PEAK แล้ว`, 409);
+    if (kind === 'book_ok' && !note) throw bad('ใส่หมายเหตุว่าตรวจแล้วเป็นอย่างไร');
+    let iv = null;
+    if (kind === 'pull_peak' || peak.mode() !== 'off') { live(); iv = await peak.findInvoiceByCode(ivNo); }
+    if (kind === 'pull_peak') {
+      if (!ps.isApproved(iv)) throw bad(`PEAK ไม่มี ${ivNo} ที่อนุมัติอยู่ (${iv ? 'สถานะ ' + (iv.status || '-') : 'ไม่พบ'}) ถ้าใบนี้ยกเลิกไปแล้ว ใช้ "ยกเลิกในหน้าตามหนี้…" หรือ "ตรวจแล้ว ไม่ต้องแก้…"`, 409);
+      const row = rep0.apiRow(iv, a, at, ar.todayMs());
+      if (p) await hub.updateRow('PeakInvoices', p._row, row); else await hub.appendRows('PeakInvoices', [row]);
+      return done(ivNo, `pulled from PEAK · ${row.status}`, { changes: [`PEAK: ${row.status} · ก่อน VAT ${money(row.preVat)}`] });
+    }
+    if (ps.isApproved(iv)) throw bad(`${ivNo} มีอยู่ใน PEAK และอนุมัติแล้ว ใช้ "ตรวจกับ PEAK" เพื่อดึงเข้ารายงาน`, 409);
+    const stub = { ivNo, issueDate: a.issueDate, status: 'ไม่อยู่ใน PEAK', company: a.company, taxId: a.taxId, qtNo: a.qtNo || '', preVat: 0, total: 0, importedAt: at, review: `book|${who}|${at}|${note}` };
+    if (p) await hub.updateRow('PeakInvoices', p._row, stub); else await hub.appendRows('PeakInvoices', [stub]);
+    return done(ivNo, `checked, not in PEAK · ${note}`);
+  }
   if (kind === 'cancel_book') {
     if (!a) throw bad(`ไม่พบ ${ivNo} ในหน้าติดตามหนี้`, 404);
     if (closed(a)) throw bad(`${ivNo} ถูกยกเลิกในหน้าติดตามหนี้ไปแล้ว`, 409);
@@ -803,6 +828,11 @@ async function salesFix(req, res, user) {
     await hub.updateRow('PeakInvoices', p._row, { review: `void|${who}|${at}|${note}` });
     await hub.log('catalog', 'peak_void_seen', ivNo, `${user.email} · แจ้งว่ายกเลิกใน PEAK แล้ว เอาออกจากตัวเลขใน Sales Desk · ${note}`).catch(() => null);
     return res.status(200).json({ ok: true, kind, ivNo });
+  }
+  if (kind === 'undismiss' && rep0.isBookNote(p)) {
+    // The stub is not a PEAK document: bringing the INV back to the check means taking the stub off the tab.
+    await hub.replaceTable('PeakInvoices', pi.filter((x) => x !== p));
+    return done(ivNo, 'back on the list (book-only)');
   }
   if (kind === 'dismiss' || kind === 'undismiss') {
     if (kind === 'dismiss' && !note) throw bad('ใส่หมายเหตุว่าตรวจแล้วเป็นอย่างไร');

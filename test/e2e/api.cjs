@@ -1084,14 +1084,26 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new94')] }, eventType: 'Create' });
       ok(db().Invoices.filter((x) => x.ivNo === 'IV-20261200094').every((x) => x.docStatus === 'Replaced' && x.peakIvId === 'old94'), 'a replaced row is not brought back: ' + j.results[0]);
       // another amount under the same number is not taken for the same INV
-      setPeak((p) => { p.invoices.push({ id: 'new95b', code: 'IV-20261200093', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 1, netAmount: 1.07, remainAmount: 1.07, paymentAmount: 0 }); });
+      setPeak((p) => { p.invoices.push({ id: 'old93', code: 'IV-20261200093', status: 'Voided', isVoid: 1, contactCode: 'C1', issuedDate: '20261211', preTaxAmount: 999, netAmount: 1068.93 }); p.invoices.push({ id: 'new95b', code: 'IV-20261200093', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 1, netAmount: 1.07, remainAmount: 1.07, paymentAmount: 0 }); });
       { const hubm = require('../../lib/core/hub'); await hubm.appendRows('Invoices', [{ ivNo: 'IV-20261200093', issueDate: '11/12/2026', company: 'อื่น', preVat: '999', docStatus: 'Cancelled', source: 'app', peakIvId: 'old93' }]); }
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new95b')] }, eventType: 'Create' });
       ok(db().Invoices.find((x) => x.ivNo === 'IV-20261200093').docStatus === 'Cancelled', 'a different amount under a reused number is not brought back: ' + j.results[0]);
-      // an INV made in PEAK (counted on its QT), voided and issued again → counted on the QT again
+      // a row whose Sales was told to ask for a new INV, and a row whose QT has another INV request waiting, stay cancelled
+      { const hubm = require('../../lib/core/hub');
+        await hubm.appendRows('Invoices', [{ ivNo: 'IV-20261200092', issueDate: '11/12/2026', company: 'รอขอใหม่', preVat: '300', docStatus: 'Cancelled', source: 'app', peakIvId: 'old92', note: 'รอขอ INV ใหม่: ยกเลิกตามคำขอแก้ไข (EDIT-X) — บัญชี' },
+          { ivNo: 'IV-20261200090', issueDate: '11/12/2026', company: 'มีคำขอรอ', preVat: '400', docStatus: 'Cancelled', source: 'app', peakIvId: 'old90', requestId: 'REQ-WAIT-1', ivRequestId: 'IVR-OLD-90' }]);
+        await hubm.appendRows('InvoiceRequests', [{ ivRequestId: 'IVR-NEW-90', requestId: 'REQ-WAIT-1', company: 'มีคำขอรอ', status: 'new', amountPreVat: '400' }]); }
+      setPeak((p) => { for (const [n, a] of [['92', 300], ['90', 400]]) { p.invoices.push({ id: 'old' + n, code: 'IV-202612000' + n, status: 'Voided', isVoid: 1, issuedDate: '20261211', preTaxAmount: a, netAmount: a * 1.07 });
+        p.invoices.push({ id: 'new' + n, code: 'IV-202612000' + n, status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: a, netAmount: a * 1.07, remainAmount: a * 1.07, paymentAmount: 0 }); } });
+      for (const n of ['92', '90']) {
+        [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new' + n)] }, eventType: 'Create' });
+        const r = db().Invoices.find((x) => x.ivNo === 'IV-202612000' + n);
+        ok(r.docStatus === 'Cancelled' && r.peakIvId === 'old' + n, (n === '92' ? 'a row whose Sales was told to ask again' : 'a row whose QT has another INV request waiting') + ' is not brought back: ' + j.results[0]);
+      }
+      // an INV made in PEAK (counted on its QT), voided and issued again → left to accounting
       setPeak((p) => { p.invoices.push({ id: 'dx91b', code: 'IV-20261200091', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 7000, netAmount: 7490, whtAmount: 0, remainAmount: 7490, paymentAmount: 0 }); });
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx91b')] }, eventType: 'Create' });
-      ok(/row moved/.test(j.results[0]) && db().Invoices.find((x) => x.ivNo === 'IV-20261200091').docStatus === 'Active' && Number(db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced) === 7000, 'its QT counts it again: ' + JSON.stringify([j.results[0], db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced]));
+      ok(!/row moved/.test(j.results[0]) && db().Invoices.find((x) => x.ivNo === 'IV-20261200091').docStatus === 'Cancelled' && !Number(db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced), 'an INV made in PEAK, voided and issued again, is left to accounting (QT figure untouched): ' + JSON.stringify([j.results[0], db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced]));
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

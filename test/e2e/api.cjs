@@ -1083,6 +1083,15 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
         p.invoices.push({ id: 'new94', code: 'IV-20261200094', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 500, netAmount: 535, remainAmount: 535, paymentAmount: 0 }); });
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new94')] }, eventType: 'Create' });
       ok(db().Invoices.filter((x) => x.ivNo === 'IV-20261200094').every((x) => x.docStatus === 'Replaced' && x.peakIvId === 'old94'), 'a replaced row is not brought back: ' + j.results[0]);
+      // another amount under the same number is not taken for the same INV
+      setPeak((p) => { p.invoices.push({ id: 'new95b', code: 'IV-20261200093', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 1, netAmount: 1.07, remainAmount: 1.07, paymentAmount: 0 }); });
+      { const hubm = require('../../lib/hub'); await hubm.appendRows('Invoices', [{ ivNo: 'IV-20261200093', issueDate: '11/12/2026', company: 'อื่น', preVat: '999', docStatus: 'Cancelled', source: 'app', peakIvId: 'old93' }]); }
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new95b')] }, eventType: 'Create' });
+      ok(db().Invoices.find((x) => x.ivNo === 'IV-20261200093').docStatus === 'Cancelled', 'a different amount under a reused number is not brought back: ' + j.results[0]);
+      // an INV made in PEAK (counted on its QT), voided and issued again → counted on the QT again
+      setPeak((p) => { p.invoices.push({ id: 'dx91b', code: 'IV-20261200091', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 7000, netAmount: 7490, whtAmount: 0, remainAmount: 7490, paymentAmount: 0 }); });
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx91b')] }, eventType: 'Create' });
+      ok(/row moved/.test(j.results[0]) && db().Invoices.find((x) => x.ivNo === 'IV-20261200091').docStatus === 'Active' && Number(db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced) === 7000, 'its QT counts it again: ' + JSON.stringify([j.results[0], db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced]));
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

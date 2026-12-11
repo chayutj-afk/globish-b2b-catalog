@@ -82,6 +82,29 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   ok(j.results[0] === 'approved' && req(q1).status === 'qt_approved', 'webhook: QT approved in PEAK → qt_approved');
   [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((x) => x.id === pq.id)] }, eventType: 'Edit' });
   ok(!/edited/.test(j.results[0]) && !req(q1).qtEditedAt, 'webhook repeat → no false "edited": ' + j.results[0]);
+  // the customer asks for the QT in a learner's name: accounting edits the QT's contact in PEAK, the request follows
+  { process.env.HUB_MODE = 'mock'; process.env.HUB_MOCK_FILE = '/tmp/sales-desk-e2e/db.json'; const old = req(q1);
+    await require('../../lib/core/hub').appendRows('InvoiceRequests', [{ ivRequestId: 'IVR-CT-1', requestId: q1, company: old.company, taxId: old.taxId, status: 'pending' },
+      { ivRequestId: 'IVR-CT-2', requestId: q1, company: 'บริษัท แม่ จำกัด', taxId: '0105540000777', billToRelation: 'parent', status: 'pending' }]); }
+  // a contact PEAK cannot find: nothing changes, and the rest of the event still runs
+  setPeak((p) => { p.quotations.find((x) => x.id === pq.id).contactCode = 'CX9999'; });
+  [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((x) => x.id === pq.id)] }, eventType: 'Edit' });
+  ok(s === 200 && req(q1).clientCode !== 'CX9999' && !/error/.test(j.results[0]), 'unknown contact in PEAK → request unchanged, event still handled: ' + j.results[0]);
+  setPeak((p) => { p.contacts.push({ id: 'cL1', code: 'CL0001', name: 'นายเรียน ดีมาก', taxNumber: '1100700000011', branchCode: '00000' }); p.quotations.find((x) => x.id === pq.id).contactCode = 'CL0001'; });
+  [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((x) => x.id === pq.id)] }, eventType: 'Edit' }); r = req(q1);
+  ok(r.clientCode === 'CL0001' && r.company === 'นายเรียน ดีมาก' && r.taxId === '1100700000011' && r.branch === '00000', 'QT moved to another contact in PEAK → the request takes its code, name and tax ID: ' + [r.clientCode, r.company, r.taxId].join(' · '));
+  ok(db().SyncLog.some((l) => l.event === 'qt_contact' && l.reference === q1 && !/1100700000011/.test(l.detail)), 'and the log says so, with the ID number masked');
+  { const v = (id) => db().InvoiceRequests.find((x) => x.ivRequestId === id);
+    ok(v('IVR-CT-1').company === 'นายเรียน ดีมาก' && v('IVR-CT-1').taxId === '1100700000011', 'a pending INV request for the QT customer follows');
+    ok(v('IVR-CT-2').company === 'บริษัท แม่ จำกัด' && v('IVR-CT-2').taxId === '0105540000777', 'one billed to another entity keeps its customer');
+    await require('../../lib/core/hub').scope({ method: 'POST' }, async () => { const h = require('../../lib/core/hub'); for (const id of ['IVR-CT-1', 'IVR-CT-2']) { const x = (await h.readTable('InvoiceRequests')).find((y) => y.ivRequestId === id); await h.updateRow('InvoiceRequests', x._row, { status: 'rejected' }); } }); }
+  // a learner with no 13-digit ID in PEAK: the old company's tax ID is cleared, not kept under the new name
+  setPeak((p) => { p.contacts.push({ id: 'cL3', code: 'CL0003', name: 'นายไม่มี เลข', taxNumber: '', branchCode: '00000' }); p.quotations.find((x) => x.id === pq.id).contactCode = 'CL0003'; });
+  [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((x) => x.id === pq.id)] }, eventType: 'Edit' }); r = req(q1);
+  ok(r.clientCode === 'CL0003' && r.company === 'นายไม่มี เลข' && !r.taxId, 'no tax ID in PEAK → cleared, not the old one: ' + [r.company, r.taxId].join(' · '));
+  setPeak((p) => { p.quotations.find((x) => x.id === pq.id).contactCode = 'CL0001'; });
+  [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((x) => x.id === pq.id)] }, eventType: 'Edit' });
+  ok(req(q1).taxId === '1100700000011', 'and back');
 
   console.log('── 3. QT special cases');
   [s, j] = await call(BEE, 'POST', '/api/requests', qtBody({ customerType: 'G012-00002', taxId: '0105540000099', clientCode: '', company: 'ลูกค้าซ้ำ', items: [{ kind: 'keyhs', keyHS: 'Private Class-36-6-Asian, European and Native/36-6-HERO-0-0-0-0-0-0-0-0-0-0-0-0-0', name: 'Private 36', qty: 5, unitPrice: 14500 }] }));
@@ -988,6 +1011,14 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       const pr = db().PeakInvoices.find((x) => x.ivNo === bk.ivNo); ok(pr && pr.issueDate === '10/05/2026' && Number(pr.preVat) === 1000 && /รอชำระ|เกินเวลา/.test(pr.status), 'the report row is made from PEAK ' + JSON.stringify(pr && [pr.issueDate, pr.preVat, pr.status]));
       d = await view(); ok(!has(d, 'bookOnly', bk.ivNo), 'and it leaves the list');
       [s, j] = await fix(ACCT, { kind: 'pull_peak', ivNo: bk.ivNo }); ok(s === 409, 'not twice'); }
+    // an issued INV re-issued in PEAK under a learner's name: the AR row takes the new name and tax ID
+    { const hubm = require('../../lib/core/hub');
+      await hubm.appendRows('Invoices', [{ ivNo: 'IV-20261100098', issueDate: '26/11/2026', segment: 'B2B', clientCode: 'C1', company: 'บริษัท ซิสเม็กซ์ทดสอบ จำกัด', taxId: '0105540000098', preVat: '8000', creditTermDays: '30', whtRate: '0.03', docStatus: 'Active', source: 'app', peakIvId: 'sx98' }]);
+      setPeak((p) => { p.contacts.push({ id: 'cL2', code: 'CL0002', name: 'นางสาวผู้เรียน สอง', taxNumber: '1100700000022', branchCode: '00000' });
+        p.invoices.push({ id: 'sx98', code: 'IV-20261100098', status: 'Approve', isVoid: 0, contactCode: 'CL0002', issuedDate: '20261126', dueDate: '20261226', preTaxAmount: 8000, vatAmount: 560, netAmount: 8560, whtAmount: 0, remainAmount: 8560, paymentAmount: 0 }); });
+      [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'ar_refresh', ivNo: 'IV-20261100098' });
+      const ar98 = db().Invoices.find((x) => x.ivNo === 'IV-20261100098');
+      ok(s === 200 && ar98.clientCode === 'CL0002' && ar98.company === 'นางสาวผู้เรียน สอง' && ar98.taxId === '1100700000022' && Number(ar98.whtRate) === 0, 'INV moved to a learner in PEAK → AR takes code, name, tax ID and no WHT: ' + [s, j.error, ar98.clientCode, ar98.company, ar98.taxId, ar98.whtRate, (j.changes || []).join(', ')].join(' · ')); }
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

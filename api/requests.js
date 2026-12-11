@@ -294,7 +294,10 @@ async function qtLive(req, res, user) {
   const sigBefore = row.qtSig, before = [row.totalPreVat, row.totalInclVat, row.segment].join('|');
   await require('../lib/documents/qtlines').refreshRequest(row, raw).catch(() => null);
   await require('../lib/peak-check/peaksync').syncQuotationClasses(row, raw).catch(() => false);
-  const moved = before !== [row.totalPreVat, row.totalInclVat, row.segment].join('|');
+  // Customer changed in PEAK (the webhook may have missed it): the request follows the QT's contact.
+  const who = await require('../lib/peak-check/peaksync').syncQuotationContact(row, raw).catch(() => []);
+  if (who.length) await hub.log('catalog', 'qt_contact', row.requestId, `${user.email} · ${who.join(', ')}`).catch(() => {});
+  const moved = before !== [row.totalPreVat, row.totalInclVat, row.segment].join('|') || who.length > 0;
   res.status(200).json({ ok: true, qt: q, editedAt: row.qtEditedAt || '', changed: (!!sigBefore && row.qtSig !== sigBefore) || moved });
 }
 

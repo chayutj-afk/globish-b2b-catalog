@@ -1076,6 +1076,14 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new95')] }, eventType: 'Create' });
       const r95 = db().Invoices.filter((x) => x.ivNo === 'IV-20261200095');
       ok(r95.length === 1 && r95[0].docStatus === 'Active' && r95[0].peakIvId === 'new95' && r95[0].company === 'นางสาวไม่ให้ เลข' && !r95[0].taxId && Number(r95[0].whtRate) === 0, 'same number re-issued in a learner\'s name → the row comes back on it: ' + JSON.stringify([j.results[0], r95.map((x) => [x.docStatus, x.peakIvId, x.company, x.taxId, x.whtRate])])); }
+      // the same, with the old issue date (26 Nov, before the 1 Dec auto-add limit): it still comes back
+      { const hubm = require('../../lib/core/hub');
+        await hubm.appendRows('Invoices', [{ ivNo: 'IV-20261100089', issueDate: '26/11/2026', clientCode: 'C1', company: 'บริษัท เดิม จำกัด', taxId: '0105540000089', preVat: '7476.64', whtRate: '0.03', docStatus: 'Cancelled', source: 'app', peakIvId: 'old89' }]); }
+      setPeak((p) => { p.invoices.push({ id: 'old89', code: 'IV-20261100089', status: 'Voided', isVoid: 1, contactCode: 'C1', issuedDate: '20261126', dueDate: '20261226', preTaxAmount: 7476.64, netAmount: 8000 });
+        p.invoices.push({ id: 'new89', code: 'IV-20261100089', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261126', dueDate: '20261226', preTaxAmount: 7476.64, netAmount: 8000, whtAmount: 0, remainAmount: 8000, paymentAmount: 0 }); });
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new89')] }, eventType: 'Create' });
+      { const r89 = db().Invoices.filter((x) => x.ivNo === 'IV-20261100089');
+        ok(r89.length === 1 && r89[0].docStatus === 'Active' && r89[0].peakIvId === 'new89', 'an INV of 26 Nov re-issued under its number comes back too (the 1 Dec limit is for new rows): ' + JSON.stringify([j.results[0], r89.map((x) => [x.docStatus, x.peakIvId])])); }
       // a row replaced by another INV stays replaced (accounting is told instead)
       { const hubm = require('../../lib/core/hub');
         await hubm.appendRows('Invoices', [{ ivNo: 'IV-20261200094', issueDate: '11/12/2026', company: 'แทนแล้ว', preVat: '500', docStatus: 'Replaced', source: 'app', peakIvId: 'old94', note: 'ยกเลิก ใช้ IV-X แทน' }]); }

@@ -565,6 +565,8 @@ async function issueInv(row, { ivNo, link, issueDate, note, peakIvId }, opts = {
   const dup = invs.find((x) => String(x.ivNo).toUpperCase() === ivNo && !['Cancelled', 'Replaced'].includes(x.docStatus) && (!peakIvId || !x.peakIvId || x.peakIvId === peakIvId))
     || invs.find((x) => String(x.ivNo).toUpperCase() === ivNo && x.ivRequestId && x.ivRequestId !== row.ivRequestId && !['Cancelled', 'Replaced'].includes(x.docStatus));
   if (dup && dup.ivRequestId && dup.ivRequestId !== row.ivRequestId) throw bad(`เลข ${ivNo} ถูกใช้กับคำขอ ${dup.ivRequestId} แล้ว ตรวจเลข INV อีกครั้ง`, 409);
+  // A live row with this number for another PEAK document: two live rows with one number would break the AR book.
+  if (!dup && peakIvId && invs.some((x) => String(x.ivNo).toUpperCase() === ivNo && !['Cancelled', 'Replaced'].includes(x.docStatus) && x.peakIvId && x.peakIvId !== peakIvId)) throw bad(`เลข ${ivNo} มีแถวที่ใช้งานอยู่ในหน้าตามหนี้แล้ว (เอกสารคนละใบใน PEAK) ยกเลิกแถวเดิมก่อน`, 409);
   const f = { status: 'iv_issued', peakIvNo: ivNo, peakDocLink: link, accountNote: note || row.accountNote, updatedAt: hub.sheetDateTime() };
   if (peakIvId) f.peakIvId = peakIvId;
   if (opts.checked) await hub.writeChecked('InvoiceRequests', 'ivRequestId', row, f);

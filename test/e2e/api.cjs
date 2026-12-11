@@ -1038,6 +1038,10 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       ok(s === 200 && j.results[0] === 'QT added from PEAK' && rq && rq.status === 'qt_approved' && rq.company === 'นางสาวไม่ให้ เลข' && !rq.taxId && rq.requestedBy, 'QT made in PEAK itself → in the Sales Desk with a seller: ' + JSON.stringify([j.results[0], rq && [rq.requestId, rq.company, rq.requestedBy, rq.segment]]));
       [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((y) => y.id === 'qx1')] }, eventType: 'Approve' });
       ok(db().Requests.filter((r) => r.peakQtNo === 'QO-20261200091').length === 1, 'a repeated QT event adds nothing');
+      // the app's own QT (reference = a request ID) is never added a second time
+      setPeak((p) => { p.quotations.push({ id: 'qx2', code: 'QO-20261200092', status: 'Approve', isVoid: 0, contactCode: 'CB09901', reference: rq.requestId, issuedDate: '20261211', preTaxAmount: 100, netAmount: 107 }); });
+      [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((y) => y.id === 'qx2')] }, eventType: 'Approve' });
+      ok(!db().Requests.some((r) => r.peakQtNo === 'QO-20261200092') && /belongs to a request/.test(j.results[0]), 'a QT whose reference is a request is not added again: ' + j.results[0]);
       setPeak((p) => { p.invoices.push({ id: 'dx91', code: 'IV-20261200091', status: 'Approve', isVoid: 0, contactCode: 'CB09901', referenceCode: 'QO-20261200091', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 7476.64, netAmount: 8000, whtAmount: 0, remainAmount: 8000, paymentAmount: 0 }); });
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx91')] }, eventType: 'Approve' });
       const a91 = db().Invoices.find((x) => x.ivNo === 'IV-20261200091');

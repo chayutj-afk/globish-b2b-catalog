@@ -1042,7 +1042,13 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx91')] }, eventType: 'Approve' });
       const a91 = db().Invoices.find((x) => x.ivNo === 'IV-20261200091');
       ok(a91 && a91.qtNo === 'QO-20261200091' && a91.requestId === rq.requestId && a91.salesEmail === rq.requestedBy, 'its INV goes into AR under the same seller: ' + JSON.stringify(a91 && [a91.qtNo, a91.salesEmail]));
-      ok(Number(db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced) === 7476.64, 'and counts as invoiced on the QT (not offered again)'); }
+      ok(Number(db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced) === 7476.64, 'and counts as invoiced on the QT (not offered again)');
+      setPeak((p) => { const x = p.invoices.find((y) => y.id === 'dx91'); x.preTaxAmount = 7000; x.netAmount = 7490; x.remainAmount = 7490; });
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx91')] }, eventType: 'Edit' });
+      ok(Number(db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced) === 7000, 'a new amount in PEAK moves the QT figure: ' + db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced);
+      setPeak((p) => { const x = p.invoices.find((y) => y.id === 'dx91'); x.status = 'Voided'; x.isVoid = 1; });
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx91')] }, eventType: 'Void' });
+      ok(!Number(db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced) && db().Invoices.find((x) => x.ivNo === 'IV-20261200091').docStatus === 'Cancelled', 'a void gives the amount back to the QT'); }
     // paid when it reached the app → recorded paid; a stale Approve of a voided INV → not added
     { setPeak((p) => { p.invoices.push({ id: 'dx98', code: 'IV-20261200098', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20261211', preTaxAmount: 1000, vatAmount: 70, netAmount: 1070, whtAmount: 0, remainAmount: 0, paymentAmount: 1070, paidPayments: [{ paymentDate: '2026-12-11', paymentTotal: 1070 }] });
         p.invoices.push({ id: 'dx97', code: 'IV-20261200097', status: 'Voided', isVoid: 1, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 500, netAmount: 535, remainAmount: 535 }); });

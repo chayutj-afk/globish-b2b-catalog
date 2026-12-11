@@ -279,7 +279,8 @@ async function list(req, res, user) {
 //                 number cleared, so the PEAK sync drafts a new QT from the same request and lines.
 //                 The old number goes to voidedQts (AI) so it is never written back.
 const OP_ACTIONS = { approve: 'approved', retry: 'approved', reject: 'rejected', reopen: 'approved', qt_approved: 'qt_approved', qt_voided: 'approved', qt_fixed: 'qt_draft' };
-// GET ?view=qt-live&id=REQ-…  → the QT as PEAK has it now (lines, totals, status). Read-only.
+// GET ?view=qt-live&id=REQ-…  → the QT as PEAK has it now (lines, totals, status). Reads PEAK only; brings the
+// request up to date with what it finds (totals, lines, classification, customer).
 async function qtLive(req, res, user) {
   if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503);
   const id = text(req.query && req.query.id, 40);

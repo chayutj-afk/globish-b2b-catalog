@@ -279,7 +279,8 @@ async function list(req, res, user) {
 //                 number cleared, so the PEAK sync drafts a new QT from the same request and lines.
 //                 The old number goes to voidedQts (AI) so it is never written back.
 const OP_ACTIONS = { approve: 'approved', retry: 'approved', reject: 'rejected', reopen: 'approved', qt_approved: 'qt_approved', qt_voided: 'approved', qt_fixed: 'qt_draft' };
-// GET ?view=qt-live&id=REQ-…  → the QT as PEAK has it now (lines, totals, status). Read-only.
+// GET ?view=qt-live&id=REQ-…  → the QT as PEAK has it now (lines, totals, status). Reads PEAK only; brings the
+// request up to date with what it finds (totals, lines, classification, customer).
 async function qtLive(req, res, user) {
   if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503);
   const id = text(req.query && req.query.id, 40);
@@ -294,7 +295,10 @@ async function qtLive(req, res, user) {
   const sigBefore = row.qtSig, before = [row.totalPreVat, row.totalInclVat, row.segment].join('|');
   await require('../lib/qtlines').refreshRequest(row, raw).catch(() => null);
   await require('../lib/peaksync').syncQuotationClasses(row, raw).catch(() => false);
-  const moved = before !== [row.totalPreVat, row.totalInclVat, row.segment].join('|');
+  // Customer changed in PEAK (the webhook may have missed it): the request follows the QT's contact.
+  const who = await require('../lib/peaksync').syncQuotationContact(row, raw).catch(() => []);
+  if (who.length) await hub.log('catalog', 'qt_contact', row.requestId, `${user.email} · ${who.join(', ')}`).catch(() => {});
+  const moved = before !== [row.totalPreVat, row.totalInclVat, row.segment].join('|') || who.length > 0;
   res.status(200).json({ ok: true, qt: q, editedAt: row.qtEditedAt || '', changed: (!!sigBefore && row.qtSig !== sigBefore) || moved });
 }
 

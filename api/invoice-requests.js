@@ -561,14 +561,17 @@ async function issueInv(row, { ivNo, link, issueDate, note, peakIvId }, opts = {
     hub.readTable('Invoices'), row.requestId ? hub.readTable('Requests') : [], row.requestId ? hub.readTable('RequestLines') : [],
     hub.readTable('Users'), ar.readProductGroups(),
   ]);
-  const dup = invs.find((x) => String(x.ivNo).toUpperCase() === ivNo);
+  // A cancelled row keeps its number (PEAK reuses a voided document's number): a live row is what counts.
+  const dup = invs.find((x) => String(x.ivNo).toUpperCase() === ivNo && !['Cancelled', 'Replaced'].includes(x.docStatus) && (!peakIvId || !x.peakIvId || x.peakIvId === peakIvId))
+    || invs.find((x) => String(x.ivNo).toUpperCase() === ivNo && x.ivRequestId && x.ivRequestId !== row.ivRequestId && !['Cancelled', 'Replaced'].includes(x.docStatus));
   if (dup && dup.ivRequestId && dup.ivRequestId !== row.ivRequestId) throw bad(`เลข ${ivNo} ถูกใช้กับคำขอ ${dup.ivRequestId} แล้ว ตรวจเลข INV อีกครั้ง`, 409);
   const f = { status: 'iv_issued', peakIvNo: ivNo, peakDocLink: link, accountNote: note || row.accountNote, updatedAt: hub.sheetDateTime() };
   if (peakIvId) f.peakIvId = peakIvId;
   if (opts.checked) await hub.writeChecked('InvoiceRequests', 'ivRequestId', row, f);
   else await hub.updateRow('InvoiceRequests', row._row, f);
   // A row the PEAK webhook added on its own (INV made in PEAK before its request was linked) now gets its request.
-  if (dup && !dup.ivRequestId) await hub.updateRow('Invoices', dup._row, { ivRequestId: row.ivRequestId, requestId: dup.requestId || row.requestId || '', salesEmail: dup.salesEmail || row.requestedBy || '', salesName: dup.salesName || row.salesName || '' });
+  // The request's seller owns it (the request is the record of who sold it).
+  if (dup && !dup.ivRequestId && dup.source === 'peak-auto' && (!peakIvId || dup.peakIvId === peakIvId)) await hub.updateRow('Invoices', dup._row, { ivRequestId: row.ivRequestId, requestId: row.requestId || dup.requestId || '', salesEmail: row.requestedBy || dup.salesEmail || '', salesName: row.salesName || dup.salesName || '' });
   if (!dup) {
     const request = requests.find((x) => x.requestId === row.requestId);
     const ls = lines.filter((x) => x.requestId === row.requestId);

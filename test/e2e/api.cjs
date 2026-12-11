@@ -76,7 +76,7 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   [s] = await hook('quotation', {}, 'wrong'); ok(s === 401, 'webhook wrong key → 401');
   [s] = await call(null, 'GET', '/api/users?view=peak-hook&type=quotation'); ok(s === 405 || s === 401, 'webhook GET refused ' + s);
   [s, j] = await hook('quotation', 'not json at all'); ok(s === 200 && j.results.length === 0, 'webhook junk body → 200, nothing done');
-  [s, j] = await hook('quotation', { PeakQuotations: { quotations: [{ id: 'zzz', code: 'QO-X', status: 'Approve' }] }, eventType: 'Edit' }); ok(j.results[0] === 'not ours', 'webhook unknown QT ignored');
+  [s, j] = await hook('quotation', { PeakQuotations: { quotations: [{ id: 'zzz', code: 'QO-X', status: 'Approve' }] }, eventType: 'Edit' }); ok(/^not ours/.test(j.results[0]) && !db().Requests.some((r) => r.peakQtNo === 'QO-X'), 'webhook unknown QT (no date, older) ignored: ' + j.results[0]);
   setPeak((p) => { p.quotations.find((x) => x.id === pq.id).status = 'Approve'; });
   [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((x) => x.id === pq.id)] }, eventType: 'Edit' });
   ok(j.results[0] === 'approved' && req(q1).status === 'qt_approved', 'webhook: QT approved in PEAK → qt_approved');
@@ -1030,6 +1030,33 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       ok((peak().chat || []).slice(nChat).some((m) => /IV-20261200099/.test(JSON.stringify(m)) && /เพิ่มเข้าหน้าตามหนี้/.test(JSON.stringify(m))), 'accounting is told');
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx99')] }, eventType: 'Approve' });
       ok(db().Invoices.filter((x) => x.ivNo === 'IV-20261200099').length === 1, 'a repeated event adds nothing: ' + j.results[0]); }
+    // a QT made in PEAK itself → into the Sales Desk with the seller from PEAK's Sales Performance; its INV follows it
+    { setPeak((p) => { p.quotations.push({ id: 'qx1', code: 'QO-20261200091', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', preTaxAmount: 29906.54, netAmount: 32000, taxStatus: 1 });
+        p.classes.qx1 = { G014: 'B2B-S001' }; });
+      [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((y) => y.id === 'qx1')] }, eventType: 'Approve' });
+      const rq = db().Requests.find((r) => r.peakQtNo === 'QO-20261200091');
+      ok(s === 200 && j.results[0] === 'QT added from PEAK' && rq && rq.status === 'qt_approved' && rq.company === 'นางสาวไม่ให้ เลข' && !rq.taxId && rq.requestedBy, 'QT made in PEAK itself → in the Sales Desk with a seller: ' + JSON.stringify([j.results[0], rq && [rq.requestId, rq.company, rq.requestedBy, rq.segment]]));
+      [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((y) => y.id === 'qx1')] }, eventType: 'Approve' });
+      ok(db().Requests.filter((r) => r.peakQtNo === 'QO-20261200091').length === 1, 'a repeated QT event adds nothing');
+      setPeak((p) => { p.invoices.push({ id: 'dx91', code: 'IV-20261200091', status: 'Approve', isVoid: 0, contactCode: 'CB09901', referenceCode: 'QO-20261200091', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 7476.64, netAmount: 8000, whtAmount: 0, remainAmount: 8000, paymentAmount: 0 }); });
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx91')] }, eventType: 'Approve' });
+      const a91 = db().Invoices.find((x) => x.ivNo === 'IV-20261200091');
+      ok(a91 && a91.qtNo === 'QO-20261200091' && a91.requestId === rq.requestId && a91.salesEmail === rq.requestedBy, 'its INV goes into AR under the same seller: ' + JSON.stringify(a91 && [a91.qtNo, a91.salesEmail])); }
+    // paid when it reached the app → recorded paid; a stale Approve of a voided INV → not added
+    { setPeak((p) => { p.invoices.push({ id: 'dx98', code: 'IV-20261200098', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20261211', preTaxAmount: 1000, vatAmount: 70, netAmount: 1070, whtAmount: 0, remainAmount: 0, paymentAmount: 1070, paidPayments: [{ paymentDate: '2026-12-11', paymentTotal: 1070 }] });
+        p.invoices.push({ id: 'dx97', code: 'IV-20261200097', status: 'Voided', isVoid: 1, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 500, netAmount: 535, remainAmount: 535 }); });
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx98')] }, eventType: 'Approve' });
+      const a98 = db().Invoices.find((x) => x.ivNo === 'IV-20261200098');
+      ok(a98 && a98.paidDate === '11/12/2026', 'an INV already paid in PEAK goes in as paid, not owed: ' + JSON.stringify(a98 && [a98.paidDate, a98.paidAmount]));
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [{ ...peak().invoices.find((y) => y.id === 'dx97'), status: 'Approve', isVoid: 0, products: [{}] }] }, eventType: 'Approve' });
+      ok(!db().Invoices.some((x) => x.ivNo === 'IV-20261200097'), 'a stale Approve of an INV voided since is not added: ' + j.results[0]);
+      // a number PEAK reused after a void, while the cancelled row is in the book → not added, accounting told
+      { const hubm = require('../../lib/core/hub');
+        await hubm.appendRows('Invoices', [{ ivNo: 'IV-20261200096', issueDate: '11/12/2026', company: 'เก่า', preVat: '100', docStatus: 'Cancelled', source: 'app', peakIvId: 'old96' }]); }
+      setPeak((p) => { p.invoices.push({ id: 'dx96', code: 'IV-20261200096', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 900, netAmount: 963, remainAmount: 963, paymentAmount: 0 }); });
+      const n0 = (peak().chat || []).length;
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx96')] }, eventType: 'Approve' });
+      ok(db().Invoices.filter((x) => x.ivNo === 'IV-20261200096').length === 1 && (peak().chat || []).slice(n0).some((m) => /IV-20261200096/.test(m.text) && /ไม่ได้เพิ่ม/.test(m.text)), 'reused number: not added, accounting told: ' + j.results[0]); }
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

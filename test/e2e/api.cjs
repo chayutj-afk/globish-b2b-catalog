@@ -1076,6 +1076,13 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new95')] }, eventType: 'Create' });
       const r95 = db().Invoices.filter((x) => x.ivNo === 'IV-20261200095');
       ok(r95.length === 1 && r95[0].docStatus === 'Active' && r95[0].peakIvId === 'new95' && r95[0].company === 'นางสาวไม่ให้ เลข' && !r95[0].taxId && Number(r95[0].whtRate) === 0, 'same number re-issued in a learner\'s name → the row comes back on it: ' + JSON.stringify([j.results[0], r95.map((x) => [x.docStatus, x.peakIvId, x.company, x.taxId, x.whtRate])])); }
+      // a row replaced by another INV stays replaced (accounting is told instead)
+      { const hubm = require('../../lib/core/hub');
+        await hubm.appendRows('Invoices', [{ ivNo: 'IV-20261200094', issueDate: '11/12/2026', company: 'แทนแล้ว', preVat: '500', docStatus: 'Replaced', source: 'app', peakIvId: 'old94', note: 'ยกเลิก ใช้ IV-X แทน' }]); }
+      setPeak((p) => { p.invoices.push({ id: 'old94', code: 'IV-20261200094', status: 'Voided', isVoid: 1, issuedDate: '20261211' });
+        p.invoices.push({ id: 'new94', code: 'IV-20261200094', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 500, netAmount: 535, remainAmount: 535, paymentAmount: 0 }); });
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new94')] }, eventType: 'Create' });
+      ok(db().Invoices.filter((x) => x.ivNo === 'IV-20261200094').every((x) => x.docStatus === 'Replaced' && x.peakIvId === 'old94'), 'a replaced row is not brought back: ' + j.results[0]);
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

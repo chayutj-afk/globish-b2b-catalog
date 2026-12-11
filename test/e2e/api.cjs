@@ -1019,6 +1019,17 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'ar_refresh', ivNo: 'IV-20261100098' });
       const ar98 = db().Invoices.find((x) => x.ivNo === 'IV-20261100098');
       ok(s === 200 && ar98.clientCode === 'CL0002' && ar98.company === 'นางสาวผู้เรียน สอง' && ar98.taxId === '1100700000022' && Number(ar98.whtRate) === 0, 'INV moved to a learner in PEAK → AR takes code, name, tax ID and no WHT: ' + [s, j.error, ar98.clientCode, ar98.company, ar98.taxId, ar98.whtRate, (j.changes || []).join(', ')].join(' · ')); }
+    // an INV accounting makes in PEAK itself (a learner with no tax ID the form cannot take): approved → into AR on its own
+    { setPeak((p) => { p.contacts.push({ id: 'cL4', code: 'CB09901', name: 'นางสาวไม่ให้ เลข', taxNumber: '', branchCode: '00000' });
+        p.invoices.push({ id: 'dx99', code: 'IV-20261200099', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 7476.64, vatAmount: 523.36, netAmount: 8000, whtAmount: 0, remainAmount: 8000, paymentAmount: 0, documentLink: 'https://doc.peakaccount.com/?x=dx99' }); });
+      const nChat = (peak().chat || []).length;
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx99')] }, eventType: 'Approve' });
+      const a99 = db().Invoices.find((x) => x.ivNo === 'IV-20261200099');
+      ok(s === 200 && /added to AR/.test(j.results[0]) && a99 && a99.company === 'นางสาวไม่ให้ เลข' && !a99.taxId && a99.clientCode === 'CB09901' && Number(a99.preVat) === 7476.64 && Number(a99.creditTermDays) === 30 && Number(a99.whtRate) === 0 && a99.docStatus === 'Active' && a99.source === 'peak-auto',
+        'INV made in PEAK itself → in the AR book without an upload: ' + JSON.stringify([j.results && j.results[0], a99 && [a99.company, a99.taxId, a99.preVat, a99.creditTermDays, a99.whtRate]]));
+      ok((peak().chat || []).slice(nChat).some((m) => /IV-20261200099/.test(JSON.stringify(m)) && /เพิ่มเข้าหน้าตามหนี้/.test(JSON.stringify(m))), 'accounting is told');
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx99')] }, eventType: 'Approve' });
+      ok(db().Invoices.filter((x) => x.ivNo === 'IV-20261200099').length === 1, 'a repeated event adds nothing: ' + j.results[0]); }
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

@@ -567,6 +567,8 @@ async function issueInv(row, { ivNo, link, issueDate, note, peakIvId }, opts = {
   if (peakIvId) f.peakIvId = peakIvId;
   if (opts.checked) await hub.writeChecked('InvoiceRequests', 'ivRequestId', row, f);
   else await hub.updateRow('InvoiceRequests', row._row, f);
+  // A row the PEAK webhook added on its own (INV made in PEAK before its request was linked) now gets its request.
+  if (dup && !dup.ivRequestId) await hub.updateRow('Invoices', dup._row, { ivRequestId: row.ivRequestId, requestId: dup.requestId || row.requestId || '', salesEmail: dup.salesEmail || row.requestedBy || '', salesName: dup.salesName || row.salesName || '' });
   if (!dup) {
     const request = requests.find((x) => x.requestId === row.requestId);
     const ls = lines.filter((x) => x.requestId === row.requestId);

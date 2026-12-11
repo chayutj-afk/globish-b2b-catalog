@@ -1987,4 +1987,5 @@ async function inner(req, res) {
 
 module.exports.issueInv = issueInv;
 module.exports.finishRt = finishRt;
+module.exports.refreshFromPeak = refreshFromPeak;
 module.exports._test = { validate, alreadyInvoiced };

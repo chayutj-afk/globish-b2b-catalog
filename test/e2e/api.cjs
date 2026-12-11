@@ -1067,7 +1067,15 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       setPeak((p) => { p.invoices.push({ id: 'dx96', code: 'IV-20261200096', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 900, netAmount: 963, remainAmount: 963, paymentAmount: 0 }); });
       const n0 = (peak().chat || []).length;
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx96')] }, eventType: 'Approve' });
-      ok(db().Invoices.filter((x) => x.ivNo === 'IV-20261200096').length === 1 && (peak().chat || []).slice(n0).some((m) => /IV-20261200096/.test(m.text) && /ไม่ได้เพิ่ม/.test(m.text)), 'reused number: not added, accounting told: ' + j.results[0]); }
+      ok(db().Invoices.filter((x) => x.ivNo === 'IV-20261200096').length === 1 && (peak().chat || []).slice(n0).some((m) => /IV-20261200096/.test(m.text) && /ไม่ได้เพิ่ม/.test(m.text)), 'reused number (old document not in PEAK): not added, accounting told: ' + j.results[0]);
+      // voided and issued again under the same number in a learner's name → the cancelled row comes back on the new document
+      { const hubm = require('../../lib/hub');
+        await hubm.appendRows('Invoices', [{ ivNo: 'IV-20261200095', issueDate: '11/12/2026', clientCode: 'C1', company: 'บริษัท เดิม จำกัด', taxId: '0105540000095', preVat: '7476.64', whtRate: '0.03', docStatus: 'Cancelled', source: 'app', peakIvId: 'old95' }]); }
+      setPeak((p) => { p.invoices.push({ id: 'old95', code: 'IV-20261200095', status: 'Voided', isVoid: 1, contactCode: 'C1', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 7476.64, netAmount: 8000 });
+        p.invoices.push({ id: 'new95', code: 'IV-20261200095', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 7476.64, netAmount: 8000, whtAmount: 0, remainAmount: 8000, paymentAmount: 0 }); });
+      [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'new95')] }, eventType: 'Create' });
+      const r95 = db().Invoices.filter((x) => x.ivNo === 'IV-20261200095');
+      ok(r95.length === 1 && r95[0].docStatus === 'Active' && r95[0].peakIvId === 'new95' && r95[0].company === 'นางสาวไม่ให้ เลข' && !r95[0].taxId && Number(r95[0].whtRate) === 0, 'same number re-issued in a learner\'s name → the row comes back on it: ' + JSON.stringify([j.results[0], r95.map((x) => [x.docStatus, x.peakIvId, x.company, x.taxId, x.whtRate])])); }
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

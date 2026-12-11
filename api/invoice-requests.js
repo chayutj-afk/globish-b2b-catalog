@@ -571,7 +571,12 @@ async function issueInv(row, { ivNo, link, issueDate, note, peakIvId }, opts = {
   else await hub.updateRow('InvoiceRequests', row._row, f);
   // A row the PEAK webhook added on its own (INV made in PEAK before its request was linked) now gets its request.
   // The request's seller owns it (the request is the record of who sold it).
-  if (dup && !dup.ivRequestId && dup.source === 'peak-auto' && (!peakIvId || dup.peakIvId === peakIvId)) await hub.updateRow('Invoices', dup._row, { ivRequestId: row.ivRequestId, requestId: row.requestId || dup.requestId || '', salesEmail: row.requestedBy || dup.salesEmail || '', salesName: row.salesName || dup.salesName || '' });
+  if (dup && !dup.ivRequestId && dup.source === 'peak-auto' && (!peakIvId || dup.peakIvId === peakIvId)) {
+    await hub.updateRow('Invoices', dup._row, { ivRequestId: row.ivRequestId, requestId: row.requestId || dup.requestId || '', salesEmail: row.requestedBy || dup.salesEmail || '', salesName: row.salesName || dup.salesName || '' });
+    // It was counted on its QT as billed outside the app; now the request counts it, so it comes off that amount.
+    const q0 = dup.requestId && requests.find((x) => x.requestId === dup.requestId);
+    if (q0 && n0(q0.openingInvoiced) > 0) await hub.updateRow('Requests', q0._row, { openingInvoiced: Math.max(0, round2(n0(q0.openingInvoiced) - n0(dup.preVat))) || '' });
+  }
   if (!dup) {
     const request = requests.find((x) => x.requestId === row.requestId);
     const ls = lines.filter((x) => x.requestId === row.requestId);

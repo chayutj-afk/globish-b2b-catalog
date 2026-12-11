@@ -1100,10 +1100,10 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
         const r = db().Invoices.find((x) => x.ivNo === 'IV-202612000' + n);
         ok(r.docStatus === 'Cancelled' && r.peakIvId === 'old' + n, (n === '92' ? 'a row whose Sales was told to ask again' : 'a row whose QT has another INV request waiting') + ' is not brought back: ' + j.results[0]);
       }
-      // an INV made in PEAK (counted on its QT), voided and issued again → counted on the QT again
+      // an INV made in PEAK (counted on its QT), voided and issued again → left to accounting
       setPeak((p) => { p.invoices.push({ id: 'dx91b', code: 'IV-20261200091', status: 'Approve', isVoid: 0, contactCode: 'CB09901', issuedDate: '20261211', dueDate: '20270110', preTaxAmount: 7000, netAmount: 7490, whtAmount: 0, remainAmount: 7490, paymentAmount: 0 }); });
       [s, j] = await hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((y) => y.id === 'dx91b')] }, eventType: 'Create' });
-      ok(/row moved/.test(j.results[0]) && db().Invoices.find((x) => x.ivNo === 'IV-20261200091').docStatus === 'Active' && Number(db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced) === 7000, 'its QT counts it again: ' + JSON.stringify([j.results[0], db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced]));
+      ok(!/row moved/.test(j.results[0]) && db().Invoices.find((x) => x.ivNo === 'IV-20261200091').docStatus === 'Cancelled' && !Number(db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced), 'an INV made in PEAK, voided and issued again, is left to accounting (QT figure untouched): ' + JSON.stringify([j.results[0], db().Requests.find((r) => r.peakQtNo === 'QO-20261200091').openingInvoiced]));
     // QT link
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'QO-29990100001' }); ok(s === 404, 'an unknown QT is refused');
     [s, j] = await fix(ACCT, { kind: 'link_qt', ivNo: 'IV-20260500094', qtNo: 'qo-20260300004' }); ok(s === 200, 'linked to a QT ' + (j.error || ''));

@@ -561,12 +561,24 @@ async function issueInv(row, { ivNo, link, issueDate, note, peakIvId }, opts = {
     hub.readTable('Invoices'), row.requestId ? hub.readTable('Requests') : [], row.requestId ? hub.readTable('RequestLines') : [],
     hub.readTable('Users'), ar.readProductGroups(),
   ]);
-  const dup = invs.find((x) => String(x.ivNo).toUpperCase() === ivNo);
+  // A cancelled row keeps its number (PEAK reuses a voided document's number): a live row is what counts.
+  const dup = invs.find((x) => String(x.ivNo).toUpperCase() === ivNo && !['Cancelled', 'Replaced'].includes(x.docStatus) && (!peakIvId || !x.peakIvId || x.peakIvId === peakIvId))
+    || invs.find((x) => String(x.ivNo).toUpperCase() === ivNo && x.ivRequestId && x.ivRequestId !== row.ivRequestId && !['Cancelled', 'Replaced'].includes(x.docStatus));
   if (dup && dup.ivRequestId && dup.ivRequestId !== row.ivRequestId) throw bad(`เลข ${ivNo} ถูกใช้กับคำขอ ${dup.ivRequestId} แล้ว ตรวจเลข INV อีกครั้ง`, 409);
+  // A live row with this number for another PEAK document: two live rows with one number would break the AR book.
+  if (!dup && peakIvId && invs.some((x) => String(x.ivNo).toUpperCase() === ivNo && !['Cancelled', 'Replaced'].includes(x.docStatus) && x.peakIvId && x.peakIvId !== peakIvId)) throw bad(`เลข ${ivNo} มีแถวที่ใช้งานอยู่ในหน้าตามหนี้แล้ว (เอกสารคนละใบใน PEAK) ยกเลิกแถวเดิมก่อน`, 409);
   const f = { status: 'iv_issued', peakIvNo: ivNo, peakDocLink: link, accountNote: note || row.accountNote, updatedAt: hub.sheetDateTime() };
   if (peakIvId) f.peakIvId = peakIvId;
   if (opts.checked) await hub.writeChecked('InvoiceRequests', 'ivRequestId', row, f);
   else await hub.updateRow('InvoiceRequests', row._row, f);
+  // A row the PEAK webhook added on its own (INV made in PEAK before its request was linked) now gets its request.
+  // The request's seller owns it (the request is the record of who sold it).
+  if (dup && !dup.ivRequestId && dup.source === 'peak-auto' && (!peakIvId || dup.peakIvId === peakIvId)) {
+    await hub.updateRow('Invoices', dup._row, { ivRequestId: row.ivRequestId, requestId: row.requestId || dup.requestId || '', salesEmail: row.requestedBy || dup.salesEmail || '', salesName: row.salesName || dup.salesName || '' });
+    // It was counted on its QT as billed outside the app; now the request counts it, so it comes off that amount.
+    const q0 = dup.requestId && requests.find((x) => x.requestId === dup.requestId);
+    if (q0 && n0(q0.openingInvoiced) > 0) await hub.updateRow('Requests', q0._row, { openingInvoiced: Math.max(0, round2(n0(q0.openingInvoiced) - n0(dup.preVat))) || '' });
+  }
   if (!dup) {
     const request = requests.find((x) => x.requestId === row.requestId);
     const ls = lines.filter((x) => x.requestId === row.requestId);

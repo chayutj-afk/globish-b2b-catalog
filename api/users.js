@@ -70,6 +70,14 @@ async function dbAction(me, b) {
     const out = await hub.pg().importAll({ force: !!b.force });
     return { imported: out };
   }
+  if (b.action === 'db_peak_ref') {
+    // Read-only check that PEAK filters QTs by reference (the duplicate-QT guard relies on it). Owners only.
+    const owners = String(process.env.OWNER_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+    if (!owners.includes(String(me.email).toLowerCase())) deny('เฉพาะเจ้าของระบบ (OWNER_EMAILS)');
+    const ref = String(b.ref || '').trim().slice(0, 40);
+    if (!/^REQ-[0-9A-Z-]+$/i.test(ref)) throw Object.assign(new Error('เลขคำขอไม่ถูกต้อง'), { status: 400 });
+    return { probe: await require('../lib/core/peak').probeQuotationReference(ref) };
+  }
   throw Object.assign(new Error('คำสั่งไม่ถูกต้อง'), { status: 400 });
 }
 

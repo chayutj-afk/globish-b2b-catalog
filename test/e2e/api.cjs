@@ -129,10 +129,10 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   setPeak((p) => { delete p.fail; });
   [s, j] = await call(ACCT, 'PATCH', '/api/requests', { requestId: q4, action: 'retry' }); ok(req(q4).status === 'qt_draft', 'retry → Draft ' + req(q4).status);
   ok(peak().quotations.filter((x) => x.reference === q4).length === 1, 'retry made exactly one QT');
-  // sales note without Claude API → waits for the scheduled sync
+  // sales note without Claude API → stays approved, the note says the API key is missing
   [s, j] = await call(BENZ, 'POST', '/api/requests', qtBody({ items: [{ kind: 'service', code: '5136', qty: 3, unitPrice: 15900, extra: 'เรียนเย็นวันจันทร์' }] })); const q5 = j.requestId;
   [s, j] = await call(ACCT, 'PATCH', '/api/requests', { requestId: q5, action: 'approve' }); r = req(q5);
-  ok(r.status === 'approved' && /โน้ตเซล/.test(r.peakNote), 'sales note, no Claude API → left approved for the sync');
+  ok(r.status === 'approved' && /ANTHROPIC_API_KEY/.test(r.peakNote), 'sales note, no Claude API → left approved, note says the key is missing');
   // reject + rebuild
   [s, j] = await call(BENZ, 'POST', '/api/requests', qtBody({ items: [{ kind: 'service', code: '5136', qty: 4, unitPrice: 15900 }] })); const q6 = j.requestId;
   [s] = await call(ACCT, 'PATCH', '/api/requests', { requestId: q6, action: 'reject' }); ok(s === 400, 'reject needs a reason');
@@ -546,6 +546,14 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   setPeak((p) => { p.quotations.find((x) => x.id === r17.peakQtId).status = 'Approve'; });
   [s, j] = await hook('quotation', { PeakQuotations: { quotations: [staleQ] }, eventType: 'Edit' });
   ok(j.results[0] === 'approved' && req(q17).status === 'qt_approved', 'looked again and approved the QT: ' + j.results[0]);
+  console.log('── 17b. Draft edited in PEAK before approval → the request takes PEAK\'s totals');
+  { [s, j] = await call(BENZ, 'POST', '/api/requests', qtBody({ confirmDuplicate: true, items: [{ kind: 'service', code: '5136', qty: 2, unitPrice: 15900 }] })); const qe = j.requestId;
+    await call(ACCT, 'PATCH', '/api/requests', { requestId: qe, action: 'approve' }); const re = req(qe);
+    ok(re.status === 'qt_draft' && Number(String(re.totalInclVat).replace(/,/g, '')) === 31800, 'Draft for 31,800: ' + re.status + ' ' + re.totalInclVat);
+    setPeak((p) => { const x = p.quotations.find((y) => y.id === re.peakQtId); x.status = 'Approve'; x.products[0].discount = 900; x.netAmount = 30000; x.preTaxAmount = Math.round(30000 / 1.07 * 100) / 100; });
+    [s, j] = await hook('quotation', { PeakQuotations: { quotations: [peak().quotations.find((y) => y.id === re.peakQtId)] }, eventType: 'Edit' });
+    const ra = req(qe);
+    ok(j.results[0] === 'approved' && ra.status === 'qt_approved' && Number(String(ra.totalInclVat).replace(/,/g, '')) === 30000 && !ra.qtEditedAt, 'approved with PEAK\'s total 30,000: ' + JSON.stringify([j.results[0], ra.status, ra.totalInclVat, ra.qtEditedAt])); }
   console.log('── 18. a Void event is believed even when the payload still shows the old status');
   { const v = db().InvoiceRequests.find((x) => x.status === 'iv_issued' && x.peakIvId && x.ivRequestId === tw[1]);
     const doc = { ...peak().invoices.find((y) => y.id === v.peakIvId) }; // status still "Approve", isVoid 0

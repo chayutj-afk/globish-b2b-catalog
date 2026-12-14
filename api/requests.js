@@ -391,12 +391,12 @@ async function update(req, res, user) {
     const [lines, users] = await Promise.all([hub.readTable('RequestLines'), hub.readTable('Users')]);
     const r = await qtdraft.createForRequest(merged, lines, users);
     out = r.defer
-      ? { ...(r.fields || {}), status: 'approved', peakNote: [r.defer === 'notes' ? `${fields.peakNote} · มีโน้ตเซล / ของแถม ระบบจะเรียบเรียงคำอธิบายแล้วสร้าง QT รอบ 10:49 / 17:49` : `${fields.peakNote} · ${r.defer}`, ...(r.notes || [])].join(' · ') }
+      ? { ...(r.fields || {}), status: 'approved', peakNote: [r.defer === 'notes' ? `${fields.peakNote} · มีโน้ตเซล / ของแถม แต่ระบบเรียบเรียงคำอธิบายไม่ได้ตอนนี้ กด "↻ ลองสร้างอีกครั้ง" ภายหลัง` : `${fields.peakNote} · ${r.defer} · กด "↻ ลองสร้างอีกครั้ง" ภายหลัง`, ...(r.notes || [])].join(' · ') }
       : r.fields;
   } catch (e) {
     // PEAK down / busy: leave it approved so the scheduled sync retries. A PEAK validation error needs a person.
     out = qtdraft.transient(e)
-      ? { status: 'approved', peakNote: `${fields.peakNote} · สร้างใน PEAK ทันทีไม่สำเร็จ (${String(e.message).slice(0, 120)}) ระบบจะลองอีกครั้งรอบ 10:49 / 17:49` }
+      ? { status: 'approved', peakNote: `${fields.peakNote} · สร้างใน PEAK ทันทีไม่สำเร็จ (${String(e.message).slice(0, 120)}) กด "↻ ลองสร้างอีกครั้ง" ในหน้ารออนุมัติ` }
       : { status: 'qt_error', peakNote: `สร้าง QT ใน PEAK ไม่สำเร็จ: ${String(e.message).slice(0, 300)}` };
   }
   out.updatedAt = hub.sheetDateTime();

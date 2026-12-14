@@ -130,7 +130,7 @@ function stubbed({ pg = true, sheetValues = {}, layout = {}, ranges = {} } = {})
     return {};
   };
   const impl = require('../lib/core/hubpg')({ TABLES: hub.TABLES, col: (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }, cell: hub.cell, sheetDateTime: hub.sheetDateTime, pgMode: () => pg,
-    sheet: { api, checkLayout: async (t) => layout[t] || '', layoutReport: async () => layout, readTable: async (t) => (sheetValues[t + ':rows'] || []) } });
+    sheet: { api, checkLayout: async (t) => { if (layout[t] === 'MISSING') throw new Error('Unable to parse range: ' + t + '!A1'); return layout[t] || ''; }, layoutReport: async () => layout, readTable: async (t) => (sheetValues[t + ':rows'] || []) } });
   return { hub, impl, calls, done: () => { process.env.HUB_SHADOW = 'off'; delete process.env.HUB_SHEET_ID; delete process.env.GOOGLE_PRIVATE_KEY; } };
 }
 
@@ -217,6 +217,10 @@ test('import: input columns decide the row, row numbers kept, refuses over data,
   const d = stubbed({ pg: false, layout: { Requests: 'คอลัมน์ B ผิด' } });
   await assert.rejects(d.impl.importAll(), /หัวคอลัมน์/);
   d.done();
+  const e = stubbed({ pg: false, layout: { PurchaseRequests: 'MISSING' } });
+  const oe = await e.impl.importAll({ force: true });
+  assert.strictEqual(oe.PurchaseRequests, 'ไม่มีแท็บนี้');
+  e.done();
 });
 
 test('pull: lookup ranges and DescTemplates from the sheet; a tab cleared by mistake is not taken', async () => {

@@ -101,7 +101,7 @@ async function inner(req, res) {
 
     if (view === 'health') {
       if (!users.can(me, 'users') && !users.can(me, 'approve')) return res.status(403).json({ ok: false, error: 'เฉพาะผู้ดูแลหรือฝ่ายบัญชี' });
-      return res.status(200).json({ ok: true, dbMode: require('../lib/hub').pgMode() ? 'pg' : 'sheet', ...(await require('../lib/health').collectCached(!!new URL(req.url, 'http://x').searchParams.get('fresh'))) });
+      return res.status(200).json({ ok: true, dbMode: require('../lib/hub').pgMode() ? 'pg' : 'sheet', dbShadow: require('../lib/hub').pgMode() && require('../lib/hub').pg().shadowOn(), ...(await require('../lib/health').collectCached(!!new URL(req.url, 'http://x').searchParams.get('fresh'))) });
     }
     // Database (Neon): accounting pulls the lookup tabs they edit in the sheet; admins see status, repair the sheet copy,
     // and owners run the one-time move from the sheet.

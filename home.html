@@ -88,7 +88,7 @@ a.tile .dd{color:var(--muted);font-size:12.5px;line-height:1.6}
   <section class="health" id="health" hidden aria-live="polite">
     <div class="hh"><b>🩺 สุขภาพข้อมูล</b><span class="sum" id="h-sum">กำลังตรวจ…</span>
       <span style="flex:1"></span><button class="btn btn-g btn-sm" type="button" id="h-all">ดูทั้งหมด</button><button class="btn btn-g btn-sm" type="button" id="h-re">↻ ตรวจใหม่</button></div>
-    <div class="hh" id="h-db" hidden style="margin-top:8px"><span class="sum">ฐานข้อมูล:</span><button class="btn btn-g btn-sm" type="button" id="h-pull" title="ดึง Products, Components, Lists, DescTemplates ที่แก้ในชีตเข้าแอป">⬇ ดึงค่าตั้งค่าจากชีต</button><button class="btn btn-g btn-sm" type="button" id="h-resync" hidden title="เขียนสำเนาในชีตใหม่จากฐานข้อมูล เฉพาะแท็บที่ยังไม่ตรง">🔧 ซ่อมสำเนาในชีต</button><span class="sum" id="h-dbmsg"></span></div>
+    <div class="hh" id="h-db" hidden style="margin-top:8px"><span class="sum">ฐานข้อมูล Neon:</span><button class="btn btn-g btn-sm" type="button" id="h-pull" title="ดึง Products, Components, Lists, DescTemplates ที่แก้ในชีตเข้าแอป">⬇ ดึงค่าตั้งค่าจากชีต</button><button class="btn btn-g btn-sm" type="button" id="h-resync" hidden title="เขียนสำเนาในชีตใหม่จากฐานข้อมูล เฉพาะแท็บที่ยังไม่ตรง">🔧 ซ่อมสำเนาในชีต</button><span class="sum" id="h-dbmsg"></span></div>
     <ul id="h-list"></ul>
   </section>
 
@@ -166,7 +166,7 @@ a.tile .dd{color:var(--muted);font-size:12.5px;line-height:1.6}
       };
       var load = function (ev) {
         document.getElementById('h-sum').textContent = 'กำลังตรวจ…';
-        get('/api/users?view=health' + (ev ? '&fresh=1' : '')).then(function (d) { if (!d) { document.getElementById('h-sum').textContent = 'ตรวจไม่ได้ในตอนนี้'; return; } H = d; paint(); if (d.dbMode === 'pg') { document.getElementById('h-db').hidden = false; document.getElementById('h-resync').hidden = !perms.includes('users'); } });
+        get('/api/users?view=health' + (ev ? '&fresh=1' : '')).then(function (d) { if (!d) { document.getElementById('h-sum').textContent = 'ตรวจไม่ได้ในตอนนี้'; return; } H = d; paint(); if (d.dbMode === 'pg') { document.getElementById('h-db').hidden = false; document.getElementById('h-resync').hidden = !perms.includes('users') || !d.dbShadow; } });
       };
       document.getElementById('health').hidden = false;
       // Database mode: accounting pulls the lookup tabs they edit in the sheet; admins repair the sheet copy.

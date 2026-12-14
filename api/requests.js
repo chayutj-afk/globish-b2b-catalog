@@ -364,13 +364,16 @@ async function update(req, res, user) {
     if (/approve|accept/i.test(q.status || '')) {
       // Approved in PEAK before this click: its webhook has already passed, so finish it here with PEAK's totals.
       await require('../lib/documents/qtlines').refreshRequest(row, q).catch(() => null);
-      Object.assign(fields, { status: 'qt_approved', qtApprovedAt: at, qtEditedAt: '', peakNote: `อนุมัติ QT ${row.peakQtNo} ใน PEAK แล้ว ใช้ยอดตาม PEAK — ${who}` });
+      const acc = await qtdraft.accountProblems(q).catch(() => '');
+      Object.assign(fields, { status: 'qt_approved', qtApprovedAt: at, qtEditedAt: '', peakNote: `อนุมัติ QT ${row.peakQtNo} ใน PEAK แล้ว ใช้ยอดตาม PEAK${acc ? ` · ⚠️ รหัสบัญชียังไม่ตรงกับบริการ: ${acc}` : ''} — ${who}` });
     } else {
       const acc = await qtdraft.accountProblems(q);
       if (acc) throw bad(`ใน PEAK ยังไม่ตรง: ${acc}`, 409);
       const amt = qtdraft.amountProblem(q, row);
-      if (amt) throw bad(`ยอดใน PEAK ยังไม่ตรงกับคำขอ (${amt}) แก้ Draft ให้ตรง หรือถ้ายอดใน PEAK ถูกแล้ว อนุมัติใน PEAK ได้เลย ระบบจะใช้ยอดตาม PEAK`, 409);
-      fields.peakNote = `Draft ${row.peakQtNo} รอฝ่ายบัญชีอนุมัติใน PEAK (ตรวจยอดและรหัสบัญชีแล้ว) — ${who}`;
+      if (amt) throw bad(`ยอดใน PEAK ยังไม่ตรงกับคำขอ (${amt}) แก้ Draft ให้ตรง หรือถ้ายอดใน PEAK ถูกแล้ว อนุมัติใน PEAK ได้เลย PEAK จะแจ้งระบบเอง (หรือกดปุ่มนี้อีกครั้งหลังอนุมัติ) ระบบจะใช้ยอดตาม PEAK`, 409);
+      // The first try may have stopped before classifying (PEAK busy, amount / account problem): do it now.
+      const cls = await qtdraft.classifyDoc(row.peakQtId, 101, row, await hub.readTable('Users').catch(() => [])).catch((e) => [`ติดจัดประเภทไม่สำเร็จ (${String(e.message).slice(0, 80)}) ติดเองใน PEAK`]);
+      fields.peakNote = [`Draft ${row.peakQtNo} รอฝ่ายบัญชีอนุมัติใน PEAK (ตรวจยอดและรหัสบัญชีแล้ว) — ${who}`, ...cls].join(' · ');
     }
   }
   // A request that already has a Draft in PEAK must never get a second one from reopen.
@@ -410,7 +413,8 @@ async function update(req, res, user) {
       : r.fields;
   } catch (e) {
     // PEAK down / busy before the Draft was made: leave it approved for a retry. A PEAK validation error needs a person.
-    // (After the Draft exists, createForRequest itself returns qt_error with its number, so this can't duplicate.)
+    // createForRequest looks for this request's QT in PEAK before creating and returns qt_error when a create
+    // went unanswered, so what reaches here is a failure before any QT was sent to PEAK.
     out = qtdraft.transient(e)
       ? { status: 'approved', peakNote: `${fields.peakNote} · สร้างใน PEAK ทันทีไม่สำเร็จ (${String(e.message).slice(0, 120)}) กด "↻ ลองสร้างอีกครั้ง" ในหน้ารออนุมัติ` }
       : { status: 'qt_error', peakNote: `สร้าง QT ใน PEAK ไม่สำเร็จ: ${String(e.message).slice(0, 300)}` };
@@ -418,6 +422,7 @@ async function update(req, res, user) {
   out.updatedAt = hub.sheetDateTime();
   await hub.updateRow('Requests', row._row, out);
   await hub.log('peak', `qt_live_${out.status}`, row.requestId, out.peakQtNo || out.peakNote.slice(0, 200));
+  if (out.status === 'qt_approved') await notify.chat(`✅ QT ${out.peakQtNo} อนุมัติแล้ว ใช้ได้เลย · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'qt', q: out.peakQtNo })}`).catch(() => {});
   res.status(200).json({ ok: true, status: out.status, peakQtNo: out.peakQtNo || '', message: out.peakNote });
 }
 

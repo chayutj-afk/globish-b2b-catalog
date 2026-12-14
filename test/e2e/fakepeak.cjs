@@ -52,6 +52,8 @@ global.fetch = async (url, opts = {}) => {
     d.documentLink = 'https://doc.peakaccount.com/quotation?emi=' + d.id; d.isVoid = 0; d.resCode = '200';
     d.products = (d.products || []).map((p, i) => ({ id: 'L' + (i + 1), ...p }));
     s.quotations.push(d); out = { PeakQuotations: { resCode: '200', quotations: [d] } };
+    // PEAK made it but the answer was lost (gateway error after processing).
+    if (s.failAfter && new RegExp(s.failAfter).test(`${m} ${path}`)) { save(s); return json({ error: 'gateway' }, 502); }
   } else if (m === 'GET' && path === '/Invoices') out = { PeakInvoices: { resCode: '200', invoices: pick(s.invoices, q) } };
   else if (m === 'POST' && path === '/Invoices/createbyquotation') {
     const b = body.PeakInvoices; const qt = s.quotations.find((x) => x.id === b.quotationId || x.code === b.quotationCode);

@@ -8,7 +8,8 @@ const call = async (who, m, u, body, hdr = {}) => { const r = await fetch(B + u,
 let fails = 0; const failed = [];
 const ok = (c, n) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) { fails++; failed.push(n); } };
 const strip = (v) => typeof v === 'string' ? v.replace(/^'/, '') : v;
-const db = () => { const x = JSON.parse(fs.readFileSync(R + '/db.json', 'utf8')); const o = {}; for (const k of Object.keys(x)) { o[k] = T[k] ? x[k].map((r) => Object.fromEntries(T[k].map((h, i) => [h, strip(r[i]) ?? '']))) : x[k]; } return o; };
+const db = () => process.env.E2E_DB === 'pg' ? JSON.parse(require('child_process').execSync('curl -s ' + B + '/__db', { maxBuffer: 1 << 26 }).toString()) : dbFile();
+const dbFile = () => { const x = JSON.parse(fs.readFileSync(R + '/db.json', 'utf8')); const o = {}; for (const k of Object.keys(x)) { o[k] = T[k] ? x[k].map((r) => Object.fromEntries(T[k].map((h, i) => [h, strip(r[i]) ?? '']))) : x[k]; } return o; };
 const peak = () => JSON.parse(fs.readFileSync(R + '/peak.json', 'utf8'));
 const setPeak = (f) => { const s = peak(); f(s); fs.writeFileSync(R + '/peak.json', JSON.stringify(s)); };
 const hook = (type, body, key = 'hookkey123') => call(null, 'POST', '/api/users?view=peak-hook&type=' + type, body, { 'x-api-key': key });

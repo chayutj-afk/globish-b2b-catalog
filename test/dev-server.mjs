@@ -10,6 +10,7 @@ import middleware from '../middleware.js';
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const port = Number(process.argv[2] || 3939);
+let queue = Promise.resolve();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript', '.css': 'text/css' };
 
 http.createServer(async (req, res) => {
@@ -18,6 +19,14 @@ http.createServer(async (req, res) => {
   res.json = (o) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); return res; };
   res.send = (b) => { res.end(b); return res; };
 
+  // Database mode (start-pg.sh): the e2e checks read the tables here, since the database is open in this process.
+  if (url.pathname === '/__db' && process.env.HUB_MODE === 'pg') {
+    const hub = require(path.join(root, 'lib/core/hub.js'));
+    if (process.env.E2E_SYNC_FILE) await require(path.join(root, 'test/e2e/pgsync.cjs')).before(process.env.E2E_SYNC_FILE);
+    const out = {};
+    for (const t of Object.keys(hub.TABLES)) out[t] = (await hub.readTable(t)).map(({ _row, ...r }) => r);
+    return res.json(out);
+  }
   if (url.pathname.startsWith('/api/')) {
     const file = path.join(root, url.pathname + '.js');
     if (!fs.existsSync(file)) return res.status(404).json({ error: 'no route' });
@@ -27,6 +36,17 @@ http.createServer(async (req, res) => {
     try { req.body = raw ? JSON.parse(raw) : undefined; } catch { req.body = raw; }
     req.headers['x-forwarded-proto'] = 'http';
     delete require.cache[file];
+    if (process.env.E2E_SYNC_FILE) {
+      // Database e2e: one API request at a time, with the mock file loaded before and written after (test/e2e/pgsync.cjs).
+      const sync = require(path.join(root, 'test/e2e/pgsync.cjs'));
+      const run = async () => {
+        // Hold the response until the file is written, so the test reads what this request did.
+        const realEnd = res.end.bind(res); let endArgs = null; res.end = (...a) => { endArgs = a; return res; };
+        await sync.before(process.env.E2E_SYNC_FILE);
+        try { await require(file)(req, res); } finally { await sync.after(process.env.E2E_SYNC_FILE); realEnd(...(endArgs || [])); }
+      };
+      const p = queue.then(run, run); queue = p.catch(() => {}); return p;
+    }
     return require(file)(req, res);
   }
 

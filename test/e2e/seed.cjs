@@ -1,8 +1,16 @@
-process.env.HUB_MODE = 'mock'; process.env.HUB_MOCK_FILE = process.argv[2];
+process.env.HUB_MODE = process.env.SEED_MODE || 'mock'; process.env.HUB_MOCK_FILE = process.argv[2];
 const fs = require('fs');
 fs.writeFileSync(process.argv[2], JSON.stringify({ Components: [["Private Class","count","B2B-PVT"],["Discussion Class","count","B2B-DSC"],["GB+: AI","TRUE/0","B2B-GBAI"],["Workshop","count","B2B-WS"],["Master Class","count","B2B-MSTC"],["Coach surcharge","surcharge","B2B-SC-COACH"],["Travel surcharge","surcharge","B2B-SC-TRVL"]], SalesPerf: [['B2B-S001','Siraprapa (Bee)'],['B2B-S002','Kawinthida (Kookkai)'],['B2C-S003','Chattraya (Benz)']] }));
 const hub = require('../../lib/hub');
 (async () => {
+  if (process.env.HUB_MODE === 'pg') {
+    // Database mode: the lookup ranges the mock keeps in its JSON file go to hub_ranges.
+    const seedFile = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+    const db = require('../../lib/db');
+    const put = (r, v) => db.query("INSERT INTO hub_ranges (range, vals) VALUES ($1, $2::jsonb) ON CONFLICT (range) DO UPDATE SET vals = EXCLUDED.vals", [r, JSON.stringify(v)]);
+    await put('Components!B2:D', seedFile.Components); await put('Lists!K2:L', seedFile.SalesPerf);
+    await put('Products!A2:P', []); await put('Lists!H2:I', []); await put('Settings!A2:B60', [['Spreadsheet role', 'Revenue Hub']]);
+  }
   await hub.appendRows('Users', [
     { email: 'bee@globish.co.th', name: 'Siraprapa (Bee)', role: 'sales', team: 'b2b', salesPerf: 'B2B-S001' },
     { email: 'kook@globish.co.th', name: 'Kawinthida (Kookkai)', role: 'sales', team: 'b2b', salesPerf: 'B2B-S002' },
@@ -29,5 +37,6 @@ const hub = require('../../lib/hub');
     A('IV-20250500001', '01/05/2025', { salesEmail: '', salesName: '', preVat: '15000', followStatus: 'ตรวจสถานะกับ PEAK (ข้อมูลเก่า)', company: 'เก่า 2025' }),
     A('IV-20260900005', '05/09/2026', { salesEmail: 'kook@globish.co.th', salesName: 'Kawinthida (Kookkai)', preVat: '60000', paidDate: '01/10/2026', paidAmount: '62400', paymentMethod: 'Bank Transfer', company: 'จ่ายแล้ว' }),
     A('IV-20260800009', '09/08/2026', { salesEmail: 'benz@globish.co.th', salesName: 'Chattraya (Benz)', segment: 'B2C', preVat: '14859.81', company: 'B2C ค้าง' })]);
+  if (process.env.HUB_MODE === 'pg') await require('../../lib/db').close();
   console.log('seeded');
 })().catch((e) => { console.error(e); process.exit(1); });

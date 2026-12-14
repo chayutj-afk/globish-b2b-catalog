@@ -37,6 +37,42 @@ async function nameFromPerf(email, items) {
   await require('../lib/peaksync').remapSeller(email, code).catch(() => {});
 }
 
+// Non-secret name of the database endpoint (Neon "ep-…"), so admins can see Production and Preview use different branches.
+function dbEndpoint() {
+  try { return new URL(process.env.DATABASE_URL || '').hostname.split('.')[0].replace(/-pooler$/, '') || ''; } catch (e) { return ''; }
+}
+
+async function dbAction(me, b) {
+  const hub = require('../lib/hub');
+  const deny = (m) => { throw Object.assign(new Error(m), { status: 403 }); };
+  if (b.action === 'db_pull_config') {
+    if (!users.can(me, 'users') && !users.can(me, 'approve')) deny('เฉพาะผู้ดูแลหรือฝ่ายบัญชี');
+    const out = await hub.pg().pullConfig();
+    await hub.log('catalog', 'config_pull', '', `${me.email} · ${Object.entries(out).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+    return { pulled: out };
+  }
+  if (!users.can(me, 'users')) deny('เฉพาะผู้ดูแลสิทธิ์');
+  const db = require('../lib/db');
+  if (b.action === 'db_status') {
+    const counts = (await db.query(`SELECT tab, COUNT(*)::int AS n, MAX(row)::int AS last FROM hub_rows GROUP BY tab ORDER BY tab`)).rows;
+    const ranges = (await db.query(`SELECT range, jsonb_array_length(vals)::int AS n, updated_at FROM hub_ranges ORDER BY range`)).rows;
+    return { mode: hub.pgMode() ? 'pg' : 'sheet', endpoint: dbEndpoint(), counts, ranges, dirty: await hub.pg().dirtyTabs() };
+  }
+  if (b.action === 'db_resync') {
+    const out = b.tab ? { [b.tab]: await hub.pg().resyncTab(String(b.tab)) } : await hub.pg().resyncDirty();
+    await hub.log('catalog', 'sheet_resync', String(b.tab || 'dirty'), `${me.email} · ${JSON.stringify(out).slice(0, 300)}`);
+    return { resynced: out };
+  }
+  if (b.action === 'db_import') {
+    // The one-time move. Only the owners in OWNER_EMAILS, and never over data unless force is sent.
+    const owners = String(process.env.OWNER_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+    if (!owners.includes(String(me.email).toLowerCase())) deny('เฉพาะเจ้าของระบบ (OWNER_EMAILS)');
+    const out = await hub.pg().importAll({ force: !!b.force });
+    return { imported: out };
+  }
+  throw Object.assign(new Error('คำสั่งไม่ถูกต้อง'), { status: 400 });
+}
+
 module.exports = (req, res) => require('../lib/hub').scope(req, () => inner(req, res));
 async function inner(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -48,6 +84,12 @@ async function inner(req, res) {
       const secret = process.env.CRON_SECRET;
       if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ ok: false });
       const health = require('../lib/health');
+      // Database mode: refresh accounting's lookup tabs from the sheet and repair the sheet copy once a day.
+      const hubm = require('../lib/hub');
+      if (hubm.pgMode()) {
+        await hubm.pg().pullConfig().catch((e) => hubm.log('hub', 'config_pull_failed', '', e.message));
+        await hubm.pg().resyncDirty().catch((e) => hubm.log('hub', 'resync_failed', '', e.message));
+      }
       const h = await health.collect();
       const text = health.digest(h);
       const sent = text ? await require('../lib/notify').send(text, { room: 'finance' }) : { ok: true, skipped: 'all ok' };
@@ -60,6 +102,12 @@ async function inner(req, res) {
     if (view === 'health') {
       if (!users.can(me, 'users') && !users.can(me, 'approve')) return res.status(403).json({ ok: false, error: 'เฉพาะผู้ดูแลหรือฝ่ายบัญชี' });
       return res.status(200).json({ ok: true, ...(await require('../lib/health').collectCached(!!new URL(req.url, 'http://x').searchParams.get('fresh'))) });
+    }
+    // Database (Neon): accounting pulls the lookup tabs they edit in the sheet; admins see status, repair the sheet copy,
+    // and owners run the one-time move from the sheet.
+    if (req.method === 'PATCH' && /^db_/.test(String((req.body || {}).action || ''))) {
+      checkOrigin(req);
+      return res.status(200).json({ ok: true, ...(await dbAction(me, req.body || {})) });
     }
     if (!users.can(me, 'users')) return res.status(403).json({ ok: false, error: 'เฉพาะผู้ดูแลสิทธิ์' });
     if (req.method === 'GET') {

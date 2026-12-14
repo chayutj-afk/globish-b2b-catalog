@@ -116,3 +116,128 @@ test('writeChecked catches a lost status write the same way', async () => {
   assert.strictEqual((await pg.readTable('InvoiceRequests'))[0].status, 'iv_draft');
   assert.throws(() => pg.checkSeen(row, 'other|t9'), /มีคนอัปเดต/);
 });
+
+// ---------------------------------------------------------------- sheet copy, resync, import, pull (sheet API stubbed)
+function stubbed({ pg = true, sheetValues = {}, layout = {}, ranges = {} } = {}) {
+  const hub = fresh(pg ? 'pg' : 'sheet');
+  process.env.HUB_SHADOW = 'on'; process.env.HUB_SHEET_ID = 'SHEET'; process.env.GOOGLE_PRIVATE_KEY = 'k';
+  const calls = [];
+  const api = async (p, o = {}) => {
+    calls.push({ p: decodeURIComponent(p), m: o.method || 'GET', body: o.body });
+    if (/values:batchGet/.test(p)) { const rs = [...decodeURIComponent(p).matchAll(/ranges=([^&]+)/g)].map((x) => x[1]); return { valueRanges: rs.map((r) => ({ values: ranges[r] || [] })) }; }
+    const m = /\/values\/([A-Za-z]+)!A2:/.exec(decodeURIComponent(p));
+    if (m && (o.method || 'GET') === 'GET') return { values: sheetValues[m[1]] || [] };
+    return {};
+  };
+  const impl = require('../lib/hubpg')({ TABLES: hub.TABLES, col: (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }, cell: hub.cell, sheetDateTime: hub.sheetDateTime, pgMode: () => pg,
+    sheet: { api, checkLayout: async (t) => layout[t] || '', layoutReport: async () => layout, readTable: async (t) => (sheetValues[t + ':rows'] || []) } });
+  return { hub, impl, calls, done: () => { process.env.HUB_SHADOW = 'off'; delete process.env.HUB_SHEET_ID; delete process.env.GOOGLE_PRIVATE_KEY; } };
+}
+
+test('sheet copy: rows as they are in the database, formula columns left alone, one tab in order', async () => {
+  const { impl, calls, done } = stubbed();
+  await impl.appendRows('Requests', [{ requestId: 'R1', status: 'new', taxId: '0105551135721' }, { requestId: 'R2', status: 'new' }]);
+  await impl.updateRow('Requests', 2, { status: 'qt_draft', peakQtNo: 'QO-1' });
+  await impl.flush();
+  const writes = calls.filter((c) => /batchUpdate/.test(c.p));
+  assert.strictEqual(writes.length, 2, 'append = one batch, update = one batch');
+  const last = writes[1].body.data[0];
+  assert.strictEqual(last.range, 'Requests!A2:AN2');
+  const cols = require('../lib/hub').TABLES.Requests;
+  const v = last.values[0];
+  assert.strictEqual(v[cols.indexOf('status')], 'qt_draft');
+  assert.strictEqual(v[cols.indexOf('peakQtNo')], "'QO-1");
+  assert.strictEqual(v[cols.indexOf('_invoicedPreVat')], null);
+  assert.strictEqual(v[cols.indexOf('_remainingPreVat')], null);
+  // The append's copy (sent first) also carries the database state at its own run, never older than the update.
+  assert.strictEqual(writes[0].body.data.length, 2);
+  done();
+});
+
+test('sheet copy: a failure marks the tab; later writes wait for the whole-tab repair', async () => {
+  const { impl, calls, done } = stubbed({ layout: { Users: 'แท็บ Users คอลัมน์ A' } });
+  await impl.appendRows('Users', [{ email: 'a@globish.co.th' }]);
+  await impl.flush();
+  assert.strictEqual((await impl.dirtyTabs()).map((d) => d.tab).join(), 'Users');
+  await impl.updateRow('Users', 2, { role: 'op' });
+  await impl.flush();
+  assert.strictEqual(calls.filter((c) => /batchUpdate/.test(c.p)).length, 0, 'nothing written onto a tab whose columns moved');
+  await assert.rejects(impl.resyncTab('Users'), /หัวคอลัมน์/);
+  done();
+});
+
+test('resync: whole tab from the database, formula columns null, clears only input columns below', async () => {
+  const { impl, calls, done } = stubbed();
+  process.env.HUB_SHADOW = 'off';
+  await impl.appendRows('Invoices', [{ ivNo: 'IV-1', preVat: '100' }, { ivNo: 'IV-2', preVat: '200', bankFee: '5' }]);
+  process.env.HUB_SHADOW = 'on';
+  const n = await impl.resyncTab('Invoices');
+  assert.strictEqual(n, 2);
+  const put = calls.find((c) => c.m === 'PUT');
+  assert.ok(put.p.startsWith('/values/Invoices!A2:BB3'));
+  const cols = require('../lib/hub').TABLES.Invoices;
+  assert.strictEqual(put.body.values[1][cols.indexOf('_arState')], null);
+  assert.strictEqual(put.body.values[1][cols.indexOf('bankFee')], '5');
+  const clears = calls.filter((c) => /:clear/.test(c.p)).map((c) => c.p.replace(/^\/values\//, '').replace(/:clear$/, ''));
+  assert.deepStrictEqual(clears, ['Invoices!A4:Z', 'Invoices!AO4:BB']);
+  done();
+});
+
+test('resync refuses: empty database tab, sheet copy off, or app still on the sheet', async () => {
+  const a = stubbed();
+  await assert.rejects(a.impl.resyncTab('Requests'), /ไม่มีแถว/);
+  process.env.HUB_SHADOW = 'off';
+  await assert.rejects(a.impl.resyncTab('Requests'), /เฉพาะตอน/);
+  a.done();
+  const b = stubbed({ pg: false });
+  await assert.rejects(b.impl.resyncTab('Requests'), /เฉพาะตอน/);
+  b.done();
+});
+
+test('import: input columns decide the row, row numbers kept, refuses over data, after cutover, or on a broken layout', async () => {
+  const T = require('../lib/hub').TABLES.Invoices;
+  const row = (o) => T.map((c) => o[c] ?? '');
+  const sheetValues = { Invoices: [row({ ivNo: 'IV-1', preVat: '1,000.00', _arState: 'Outstanding' }), row({ _arState: 'Outstanding', _aging: 'Not due' }), row({ ivNo: '', note: 'blank first col' }), row({ ivNo: "IV-'3" })] };
+  const ranges = { 'Settings!A2:B60': [['Spreadsheet role', 'Revenue Hub']], 'Products!A2:P': [['K']] };
+  const { impl, done } = stubbed({ pg: false, sheetValues, ranges });
+  const out = await impl.importAll();
+  assert.strictEqual(out.Invoices, 3);
+  const db = require('../lib/db');
+  const rows = (await db.query(`SELECT row, data FROM hub_rows WHERE tab = 'Invoices' ORDER BY row`)).rows;
+  assert.deepStrictEqual(rows.map((r) => r.row), [2, 4, 5]);
+  assert.strictEqual(rows[0].data.preVat, '1,000.00');
+  assert.ok(!('_arState' in rows[0].data));
+  assert.strictEqual(rows[2].data.ivNo, "IV-'3", 'a real apostrophe stays');
+  assert.deepStrictEqual(await impl.readRange('Settings!A2:B60'), [['Spreadsheet role', 'Revenue Hub']]);
+  await assert.rejects(impl.importAll(), /มีข้อมูลอยู่แล้ว/);
+  done();
+  const c = stubbed({ pg: true });
+  await assert.rejects(c.impl.importAll({ force: true }), /ใช้ฐานข้อมูลอยู่แล้ว/);
+  c.done();
+  const d = stubbed({ pg: false, layout: { Requests: 'คอลัมน์ B ผิด' } });
+  await assert.rejects(d.impl.importAll(), /หัวคอลัมน์/);
+  d.done();
+});
+
+test('pull: lookup ranges and DescTemplates from the sheet; a tab cleared by mistake is not taken', async () => {
+  const ranges = { 'Products!A2:P': Array.from({ length: 10 }, (_, i) => ['K' + i]), 'Components!B2:D': [['Coach', '', 'SVC']], 'Lists!K2:L': [['B2B-S001', 'Bee']], 'Lists!H2:I': [] };
+  const s = stubbed({ ranges, sheetValues: { 'DescTemplates:rows': [{ _row: 2, key: 'PVT', th: 'ไทย', en: 'en' }] } });
+  const out = await s.impl.pullConfig();
+  assert.strictEqual(out['Products!A2:P'], 10);
+  assert.strictEqual(out.DescTemplates, 1);
+  assert.strictEqual((await s.impl.readTable('DescTemplates'))[0].th, 'ไทย');
+  ranges['Products!A2:P'] = [['K0']];
+  const out2 = await s.impl.pullConfig();
+  assert.match(String(out2['Products!A2:P']), /ไม่ได้ดึง/);
+  assert.strictEqual((await s.impl.readRange('Products!A2:P')).length, 10);
+  assert.strictEqual((await s.impl.pullConfig({ force: true }))['Products!A2:P'], 1);
+  s.done();
+});
+
+test('updateRow on a row that no longer exists writes nothing and leaves a note', async () => {
+  const pg = fresh('pg');
+  await pg.appendRows('Users', [{ email: 'a@globish.co.th' }]);
+  await pg.updateRow('Users', 99, { role: 'op' });
+  assert.deepStrictEqual((await pg.readTable('Users')).map((u) => u._row), [2]);
+  assert.strictEqual((await pg.readTable('SyncLog')).filter((l) => l.event === 'row_missing').length, 1);
+});

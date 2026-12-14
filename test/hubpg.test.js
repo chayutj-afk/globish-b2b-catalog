@@ -21,7 +21,7 @@ function fresh(mode) {
 // The same script of writes on the mock store and on Postgres must read back the same.
 async function script(hub) {
   await hub.appendRows('Requests', [
-    { requestId: 'REQ-1', createdAt: '01/12/2026 10:00', requestedBy: 'a@globish.co.th', segment: 'B2B', company: 'บริษัท ก', taxId: '0105551135721', branch: '00000', status: 'new', totalPreVat: 1000 },
+    { requestId: 'REQ-1', createdAt: '01/12/2026 10:00', requestedBy: 'a@globish.co.th', segment: 'B2B', company: 'บริษัท ก', taxId: '0105555555554', branch: '00000', status: 'new', totalPreVat: 1000 },
     { requestId: 'REQ-2', createdAt: '01/12/2026 10:05', requestedBy: 'b@globish.co.th', segment: 'B2C', company: '=HYPERLINK("x")', status: 'new', totalPreVat: '2,500.00', classPicks: '{"G012":"G012-00001"}' },
   ]);
   await hub.appendRows('InvoiceRequests', [
@@ -136,7 +136,7 @@ function stubbed({ pg = true, sheetValues = {}, layout = {}, ranges = {} } = {})
 
 test('sheet copy: rows as they are in the database, formula columns left alone, one tab in order', async () => {
   const { impl, calls, done } = stubbed();
-  await impl.appendRows('Requests', [{ requestId: 'R1', status: 'new', taxId: '0105551135721' }, { requestId: 'R2', status: 'new' }]);
+  await impl.appendRows('Requests', [{ requestId: 'R1', status: 'new', taxId: '0105555555554' }, { requestId: 'R2', status: 'new' }]);
   await impl.updateRow('Requests', 2, { status: 'qt_draft', peakQtNo: 'QO-1' });
   await impl.flush();
   const writes = calls.filter((c) => /batchUpdate/.test(c.p));

@@ -86,6 +86,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 <div class="app"><nav class="rail" id="rail"></nav><div class="main">
 <header class="top"><h1 id="page-title">ขอใบเสนอราคา (QT)</h1><div class="top-r" id="top-r"></div></header>
 <script>(function () { var t = (location.hash || '').slice(1).split('?')[0], T = { qt: 'ขอใบเสนอราคา (QT)', inv: 'ขอใบแจ้งหนี้ (INV)', rt: 'ขอใบเสร็จ / ใบกำกับภาษี', mine: 'คำขอของฉัน', pend: 'รออนุมัติ' }; if (!T[t]) t = 'qt'; document.documentElement.setAttribute('data-tab', t); document.getElementById('page-title').textContent = T[t]; })();</script>
+<script src="/quote-fees.js"></script>
 <script src="/shell.js"></script>
 
 <main>
@@ -762,7 +763,7 @@ function showSvc(i) {
 
 function lineCalc(it) {
   const k = kindOf(it);
-  let lt = 0, warn = '', ref = '';
+  let lt = 0, warn = '', ref = '', fees = [];
   if (k === 'catalog') {
     const pkg = PKGS.find((p) => p.id === it.packageId);
     const per = pkg && pkg.unit === 'per class';
@@ -772,18 +773,25 @@ function lineCalc(it) {
     const floor = pkg ? rnd2(Math.min(...pkg.p) * catVf()) : 0;
     ref = `Catalog ${fmt(list)}`;
     if (qty && lt / qty < floor) warn = `<div class="warn">ต่ำกว่าขั้นต่ำ Catalog (${fmt(floor)})</div>`;
+    if (pkg) {
+      const selection = QuoteFees.calculate(pkg, it, catVf());
+      fees = selection.fees;
+      lt += selection.total;
+    }
   } else {
     const qty = Number(it.qty) || 0; const gross = qty * toNum(it.unitPrice); const d = disc(it.discount, gross); lt = gross - (d || 0);
     if (k === 'keyhs' && it.keyHS && !parseKHS(it.keyHS)) warn += '<div class="err-line">Key H.S. ต้องมี 16 ช่องหลัง /</div>';
   }
   if (Number.isNaN(disc(it.discount, 1))) warn += '<div class="err-line">ส่วนลดต้องเป็นตัวเลข หรือ 10%</div>';
   if (!KINDS[$('q-segment').value].includes(k)) warn += `<div class="err-line">ลูกค้า ${esc($('q-segment').value)} ใช้รายการแบบนี้ไม่ได้ ลบออกหรือเปลี่ยนกลุ่มลูกค้า</div>`;
-  return { lt: lt || 0, warn, ref };
+  return { lt: lt || 0, warn, ref, fees };
 }
 function recalc() {
   let total = 0;
   CART.forEach((it, i) => {
     const c = lineCalc(it); total += c.lt;
+    const breakdown = $('fees-' + i);
+    if (breakdown) breakdown.textContent = c.fees.map(f => `+ ${f.label} ${fmt(f.unitPrice)} × ${f.qty} = ${fmt(f.amount)} บาท`).join(' · ');
     const a = $('lt-' + i); if (a) a.textContent = fmt(c.lt);
     const w = $('lw-' + i); if (w) w.innerHTML = c.warn;
     const r = $('lr-' + i); if (r) r.textContent = c.ref;
@@ -802,8 +810,17 @@ function renderItems() {
     if (k === 'catalog') {
       const pkg = PKGS.find((p) => p.id === it.packageId);
       const per = pkg && pkg.unit === 'per class';
-      desc = `<span class="kind catalog">Catalog</span><div class="mono"><b>${esc(it.packageId)}</b></div><div class="small">${esc(pkg ? pkg.hero + ' · ' + pkg.coach : 'ไม่พบในแคตตาล็อก')}${pkg && suppText(pkg.keyHS) ? '<br>ส่วนเสริม: ' + esc(suppText(pkg.keyHS)) : ''}</div>`;
+      desc = `<span class="kind catalog">Catalog</span><div class="mono"><b>${esc(it.packageId)}</b></div><div class="small">${esc(pkg ? pkg.hero + (pkg.hero === 'Workshop' ? ' ' + pkg.supp.split(' ')[0] : '') + ' · ' + QuoteFees.calculate(pkg, it).coach : 'ไม่พบในแคตตาล็อก')}${pkg && suppText(pkg.keyHS) ? '<br>ส่วนเสริม: ' + esc(suppText(pkg.keyHS)) : ''}</div>`;
+      if (pkg && pkg.hero === 'Workshop') {
+        desc += `<select aria-label="ประเภทโค้ช" data-i="${i}" data-f="intl" onchange="setVal(this);renderItems()">
+          <option value="0">Thai Coach</option><option value="nn"${it.intl === 'nn' ? ' selected' : ''}>Non-Native Coach</option>
+          <option value="na"${it.intl === 'na' ? ' selected' : ''}>Native Coach</option></select>`;
+        if (/onsite/i.test(pkg.supp)) desc += `<select aria-label="สถานที่จัด" data-i="${i}" data-f="loc" onchange="setVal(this)">
+          <option value="bkk">กรุงเทพฯ / ปริมณฑล</option><option value="out"${it.loc === 'out' ? ' selected' : ''}>ต่างจังหวัด</option></select>`;
+      }
+      desc += `<div class="small" id="fees-${i}"></div>`;
       qtyCell = `<input class="r" type="number" min="1" ${inp(i, 'students', it.students)} title="ผู้เรียน">${per ? `<div class="small">คลาส</div><input class="r" type="number" min="1" ${inp(i, 'classes', it.classes)}>` : '<div class="small">ผู้เรียน</div>'}`;
+      if (pkg && pkg.hero === 'Workshop') qtyCell = `<div class="small">คลาส</div><input class="r" type="number" min="1" ${inp(i, 'classes', it.classes)}>`;
     } else {
       if (k === 'keyhs') {
         const p = parseKHS(it.keyHS);
@@ -819,6 +836,7 @@ function renderItems() {
             <option value="travel"${it.type === 'travel' ? ' selected' : ''}>ค่าเดินทางนอกกรุงเทพฯ</option></select>
           <input type="text" placeholder="รายละเอียด เช่น Native coach สำหรับ Workshop 2 ครั้ง / ชลบุรี" maxlength="120" style="margin-top:4px" ${inp(i, 'note', it.note)}>
           <div class="small">ใช้กับ Customized Package ที่มีค่าเพิ่ม (แพ็กเกจจาก Catalog คิดค่าเพิ่มให้เอง)</div>`;
+        if (CART.some(x => x.kind === 'keyhs')) desc += `<label><input type="checkbox" style="width:auto" ${it.forCustom ? 'checked' : ''} onchange="CART[${i}].forCustom=this.checked;saveCart()"> ค่าเพิ่มนี้สำหรับ Customized Package</label>`;
       } else if (pickFromPeak(typeOf($('q-segment').value))) {
         const TT = typeOf($('q-segment').value), groups = PSVC[TT.code] || [], all = groups.flatMap((g) => g.services);
         desc = `<span class="kind service" id="svk-${i}">บริการจาก PEAK</span>
@@ -928,6 +946,10 @@ function newContactOf() {
   return { type: g('nc-type'), prefixNameType: g('nc-prefix'), phone: g('nc-phone'), address: g('nc-addr'), subDistrict: g('nc-sub'), district: g('nc-dist'), province: g('nc-prov'), postCode: g('nc-post'), contactName: g('nc-cname'), contactPhone: g('nc-cphone') };
 }
 async function submitQT() {
+  if (CART.some(it => kindOf(it) === 'catalog' && !PKGS.some(p => p.id === it.packageId)))
+    return msg('q-msg', 'err', 'โหลดข้อมูลแพ็กเกจไม่ครบ กรุณารีเฟรชหน้า');
+  const automatic = CART.flatMap(it => lineCalc(it).fees.map(f => f.type));
+  if (QuoteFees.conflict(CART, automatic)) return msg('q-msg', 'err', QuoteFees.warning);
   const v = (id) => $(id).value.trim();
   const seg = v('q-segment');
   const body = {
@@ -1479,9 +1501,13 @@ async function rebuildQT(id) {
     if (l.role === 'hero' && l.packageId === 'CUSTOM') CART.push({ kind: 'keyhs', keyHS: l.keyHS, name: '', qty: n(l.qty), unitPrice: n(l.unitPrice), discount: n(l.discount) || '', extra: l.salesNote || '' });
     else if (l.role === 'hero') {
       const pkg = PKGS.find((p) => p.id === l.packageId); const per = pkg && pkg.unit === 'per class';
-      const sur = lines.filter((x) => x.role === 'surcharge' && x.packageId === l.packageId);
+      const sur = [];
+      for (const x of lines.slice(lines.indexOf(l) + 1)) {
+        if (x.role === 'hero' || x.packageId !== l.packageId) break;
+        if (x.role === 'surcharge') sur.push(x);
+      }
       const coach = sur.find((x) => /Native/i.test(x.description || ''));
-      CART.push({ kind: 'catalog', packageId: l.packageId, students: per ? (pkg.minN || '') : n(l.qty), classes: per ? n(l.qty) : '', unitPrice: n(l.unitPrice), vatIn: q.vatMode === 'incl', discount: n(l.discount) || '',
+      CART.push({ kind: 'catalog', packageId: l.packageId, students: per ? (pkg.minN || 1) : n(l.qty), classes: per ? n(l.qty) : '', unitPrice: n(l.unitPrice), vatIn: q.vatMode === 'incl', discount: n(l.discount) || '',
         intl: coach ? (/Non-Native/i.test(coach.description) ? 'nn' : 'na') : '0', loc: sur.some((x) => /Travel/i.test(x.description || '')) ? 'out' : 'in', extra: l.salesNote || '' });
     } else if (l.role === 'wh_package' || l.role === 'service') CART.push({ kind: 'service', code: l.packageId, name: '', qty: n(l.qty), unitPrice: n(l.unitPrice), discount: n(l.discount) || '', extra: l.salesNote || '', freebie: l.freebie || '', svc: '' });
     else if (l.role === 'surcharge' && l.packageId === 'SURCHARGE') CART.push({ kind: 'surcharge', type: /Travel|เดินทาง/i.test(l.description || '') ? 'travel' : 'coach', note: String(l.description || '').split(' · ')[1] || '', qty: n(l.qty), unitPrice: n(l.unitPrice), discount: n(l.discount) || '' });

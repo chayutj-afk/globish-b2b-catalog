@@ -172,6 +172,10 @@ async function create(req, res, user) {
     const free = text(items[i].freebie, 300); if (free && p.lines[0]) p.lines[0].freebie = free;
   });
   const lines = priced.flatMap((p) => p.lines);
+  const QuoteFees = require('../quote-fees');
+  const automatic = lines.filter(l => l.role === 'surcharge' && l.packageId !== 'SURCHARGE')
+    .map(l => l.component === 'Coach surcharge' ? 'coach' : 'travel');
+  if (QuoteFees.conflict(items, automatic)) throw bad(QuoteFees.warning);
   // Line prices are in the segment's basis: before VAT (B2B / B2S) or VAT-inclusive (B2C / B2E / MaoMao / Others).
   const incl = type.vat === 'incl';
   const entered = Math.round(priced.reduce((s, p) => s + p.total, 0) * 100) / 100;

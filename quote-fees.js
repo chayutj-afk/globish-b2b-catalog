@@ -17,7 +17,10 @@ const QuoteFees = (() => {
     if (enabled && item.loc === 'out' && /onsite|hybrid/i.test(pkg.supp)) {
       add('travel', 'ค่าเดินทาง', ws ? item.classes : 1, ws ? cfg.ws_area : cfg.bgc_area);
     }
-    return { coach, fees, total: fees.reduce((sum, fee) => sum + fee.amount, 0) };
+    // Only the coach segment changes. Key.S describes one class, independent of order quantity.
+    const keyHS = ws && pkg.keyHS && (intl === 'nn' || intl === 'na')
+      ? pkg.keyHS.replace(/-Thai\//, '-' + coach + '/') : pkg.keyHS;
+    return { coach, keyHS, fees, total: fees.reduce((sum, fee) => sum + fee.amount, 0) };
   }
   function conflict(items, types) {
     return items.some(i => i.kind === 'surcharge' && types.includes(i.type) &&

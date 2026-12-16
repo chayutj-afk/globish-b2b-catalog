@@ -86,7 +86,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 <div class="app"><nav class="rail" id="rail"></nav><div class="main">
 <header class="top"><h1 id="page-title">ขอใบเสนอราคา (QT)</h1><div class="top-r" id="top-r"></div></header>
 <script>(function () { var t = (location.hash || '').slice(1).split('?')[0], T = { qt: 'ขอใบเสนอราคา (QT)', inv: 'ขอใบแจ้งหนี้ (INV)', rt: 'ขอใบเสร็จ / ใบกำกับภาษี', mine: 'คำขอของฉัน', pend: 'รออนุมัติ' }; if (!T[t]) t = 'qt'; document.documentElement.setAttribute('data-tab', t); document.getElementById('page-title').textContent = T[t]; })();</script>
-<script src="/quote-fees.js"></script>
+<script src="/quote-fees.js?v=2"></script>
 <script src="/shell.js"></script>
 
 <main>
@@ -710,6 +710,10 @@ function setVal(el) {
     clearTimeout(it._t); showSvc(i); it._t = setTimeout(() => lookupSvc(i), 350);
   } else {
     it[f] = v.trim();
+    if (f === 'intl') {
+      const pkg = PKGS.find(p => p.id === it.packageId);
+      if (pkg) it.keyHS = QuoteFees.calculate(pkg, it).keyHS;
+    }
     if (f === 'name') it.nameEdited = !!it.name;
     if (f === 'keyHS') { clearTimeout(it._k); it._k = setTimeout(() => khsName(i), 400); }
   }
@@ -812,7 +816,9 @@ function renderItems() {
       const per = pkg && pkg.unit === 'per class';
       desc = `<span class="kind catalog">Catalog</span><div class="mono"><b>${esc(it.packageId)}</b></div><div class="small">${esc(pkg ? pkg.hero + (pkg.hero === 'Workshop' ? ' ' + pkg.supp.split(' ')[0] : '') + ' · ' + QuoteFees.calculate(pkg, it).coach : 'ไม่พบในแคตตาล็อก')}${pkg && suppText(pkg.keyHS) ? '<br>ส่วนเสริม: ' + esc(suppText(pkg.keyHS)) : ''}</div>`;
       if (pkg && pkg.hero === 'Workshop') {
-        desc += `<select aria-label="ประเภทโค้ช" data-i="${i}" data-f="intl" onchange="setVal(this);renderItems()">
+        const keyHS = QuoteFees.calculate(pkg, it).keyHS;
+        desc += `<div class="small mono" style="overflow-wrap:anywhere">Key H.S. ${esc(keyHS)}</div>
+          <select aria-label="ประเภทโค้ช" data-i="${i}" data-f="intl" onchange="setVal(this);renderItems()">
           <option value="0">Thai Coach</option><option value="nn"${it.intl === 'nn' ? ' selected' : ''}>Non-Native Coach</option>
           <option value="na"${it.intl === 'na' ? ' selected' : ''}>Native Coach</option></select>`;
         if (/onsite/i.test(pkg.supp)) desc += `<select aria-label="สถานที่จัด" data-i="${i}" data-f="loc" onchange="setVal(this)">

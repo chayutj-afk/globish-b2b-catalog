@@ -296,7 +296,7 @@ code{font-size:11px;background:var(--panel-2);padding:2px 5px;border-radius:4px;
 
 <div class="app"><nav class="rail" id="rail"></nav><div class="main">
 <header class="top"><h1 id="page-title">B2B Standard Catalog</h1><div class="top-r" id="top-r"></div></header>
-<script src="/quote-fees.js"></script>
+<script src="/quote-fees.js?v=2"></script>
 <script src="/shell.js"></script>
 <main>
 <div class="cat-bar"><nav class="nav">
@@ -461,6 +461,7 @@ code{font-size:11px;background:var(--panel-2);padding:2px 5px;border-radius:4px;
           <option value="Thai">Thai</option>
           <option value="Asian">Asian</option>
           <option value="Filipino">Filipino</option>
+          <option value="Non-Native" hidden disabled>Non-Native</option>
           <option value="Native">Native</option>
         </select>
       </div>
@@ -1309,14 +1310,14 @@ function calc() {
   const intl = eligible ? document.getElementById('intl-sel').value : '0';
   const loc = eligible && getPkgFormat(pkg) !== 'online' ? document.getElementById('loc-sel').value : 'bkk';
   const item = { intl, loc, students: n, classes: numClasses };
-  const { coach, fees, total: surcharge } = QuoteFees.calculate(pkg, item, 1, SURCHARGE_CFG);
+  const { coach, keyHS, fees, total: surcharge } = QuoteFees.calculate(pkg, item, 1, SURCHARGE_CFG);
   const surchargeNote = fees.map(f => `${f.label}: ${fmt(f.unitPrice)} × ${f.qty} = ${fmt(f.amount)}`).join(' · ');
   const badge = document.getElementById('selected-coach');
   if (badge) badge.textContent = coach;
 
   LAST_CALC = {
     pkgId: pkg.id, n, numClasses,
-    intl, loc, coach, total: base + surcharge, surcharge,
+    intl, loc, coach, keyHS, total: base + surcharge, surcharge,
     unitPrice: pp,
   };
   renderResult({ pkg, pp, base, n, numClasses, surcharge, surchargeNote });
@@ -1364,8 +1365,8 @@ function renderResult(d) {
       </div>
       ${pkg.keyHS ? `
       <div class="res-hs">
-        <div class="res-hs-label">🔑 Key.H.S แพ็กเกจฐาน (บันทึกใน CRM / Pipeline Sheet)</div>
-        <div class="res-hs-code" id="hs-code">${pkg.keyHS}</div>
+        <div class="res-hs-label">🔑 Key.H.S (บันทึกใน CRM / Pipeline Sheet)</div>
+        <div class="res-hs-code" id="hs-code">${escH(LAST_CALC.keyHS)}</div>
         <button class="res-hs-copy" onclick="copyHS()">📋 คัดลอก Key.H.S</button>
       </div>` : ''}
       ${pkg.keyHS ? `<button class="res-add-req" onclick="addToRequest()">➕ เพิ่มเข้าคำขอใบเสนอราคา</button>` : ''}
@@ -2093,11 +2094,17 @@ function onKHSHeroChange() {
   const isWS  = KHS_WS_HEROES.has(hero);
   const isBGC = KHS_BGC_HEROES.has(hero);
 
-  // ── Lock Coach Region to Thai for WS / BGC heroes ──
   const regionEl = document.getElementById('khs-region');
   if (regionEl) {
-    if (isWS || isBGC) { regionEl.value = 'Thai'; regionEl.disabled = true; }
-    else               { regionEl.disabled = false; }
+    const current = regionEl.value;
+    for (const option of regionEl.options) {
+      const hide = isWS ? !['Thai', 'Non-Native', 'Native'].includes(option.value) : option.value === 'Non-Native';
+      option.disabled = option.hidden = hide;
+    }
+    regionEl.disabled = isBGC;
+    if (isBGC || (isWS && !KHS_WS_HEROES.has(regionEl.dataset.hero))) regionEl.value = 'Thai';
+    else if (!isWS && current === 'Non-Native') regionEl.value = 'Asian and European';
+    regionEl.dataset.hero = hero;
   }
 
   // ── Show standard qty+dur group vs split online+onsite group ──
@@ -2299,7 +2306,7 @@ async function addToRequest() {
   if (!choice) return;
   if (choice === 'fresh') { CART = []; try { localStorage.removeItem('gc_qt_draft_v1'); } catch (e) {} }
   CART.push({
-    kind: 'catalog', packageId: pkg.id, students: LAST_CALC.n, classes: LAST_CALC.numClasses,
+    kind: 'catalog', packageId: pkg.id, keyHS: LAST_CALC.keyHS, students: LAST_CALC.n, classes: LAST_CALC.numClasses,
     unitPrice: LAST_CALC.unitPrice, intl: LAST_CALC.intl, loc: LAST_CALC.loc,
   });
   saveCart();

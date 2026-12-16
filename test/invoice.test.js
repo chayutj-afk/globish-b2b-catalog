@@ -76,3 +76,38 @@ test('PEAK number/link checks catch wrong type and reuse', () => {
   assert.equal(p.findReuse(used, { no: 'IV-20261100016', ref: 'INVREQ-A' }), '', 'same record is fine');
   assert.equal(p.findReuse(used, { no: 'IV-20261100016', ref: 'R', taxId: '0999999990012', sameCustomerOk: true }), '');
 });
+
+test('AR shows a single confirmed note without creating extra receipt rounds', () => {
+  const { singlePaymentNote } = require('../api/invoice-requests.js')._test;
+  const paid = { state: 'Paid' }, notice = { note: 'โอนรวม IV-001 และ IV-002' };
+  assert.equal(singlePaymentNote(paid, [notice]), notice.note);
+  assert.equal(singlePaymentNote(paid, [notice, notice]), undefined);
+  assert.equal(singlePaymentNote(paid, [{ note: '' }]), undefined);
+  assert.equal(singlePaymentNote(paid), undefined);
+  assert.equal(singlePaymentNote({ state: 'Outstanding', partial: true }, [notice]), undefined);
+});
+
+test('AR payment form sends notes with the slip even for an advance receipt', async () => {
+  const html = require('node:fs').readFileSync(require.resolve('../ar.html'), 'utf8');
+  const src = html.slice(html.indexOf('function openPaid('), html.indexOf('let confirmDiff'));
+  for (const rtNo of ['', 'RT-001']) for (const partial of [false, true]) {
+    const note = 'โอนรวม IV-001 และ IV-002';
+    const fields = { 'pd-nt': note, 'pd-dt': '2026-01-01', 'pd-am': partial ? '100' : '22078.13',
+      'pd-mt': 'Bank Transfer', 'pd-part': partial ? '0' : '1', 'pd-ch': 'sales' };
+    let form, sent;
+    const noop = () => '', ctx = {
+      find: () => ({ rtNo, awaitCash: !!rtNo, expected: 22078.13 }), D: { lists: { payMethods: [] } },
+      formModal: f => { form = f; }, head: noop, esc: String, iso: noop, fmt: String, opt: noop,
+      FEE_HELP: '', whtOpts: noop, whtCur: noop, PN: [], restAt: () => 22078.13, toNum: Number,
+      val: id => fields[id] || '', $: id => id === 'pd-file' ? { files: [{ name: 'slip.png', size: 42 }] } : null,
+      readB64: () => 'mock', patch: body => { sent = body; return {}; }, done: noop, offerReceipt: noop
+    };
+    require('node:vm').runInNewContext(src + "\nopenPaid('IV-001')", ctx);
+    assert.equal(form.html.match(/id="pd-nt"/g)?.length, 1);
+    assert.equal(form.html.includes('id="pd-ch"'), !rtNo);
+    await form.save(assert.fail);
+    assert.equal(sent.payNote, note);
+    assert.equal(sent.paidAmount, fields['pd-am']);
+    assert.equal(sent.file.name, 'slip.png');
+  }
+});

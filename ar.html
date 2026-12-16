@@ -591,7 +591,8 @@ function detail(r) {
       </div></details>`}
     </div>
     <div class="kv">${kv('วันที่ออก', esc(r.issueDate))}${kv('เครดิต', esc(r.creditTermDays) + ' วัน')}${kv('ก่อน VAT', fmt(toNum(r.preVat)))}${kv('หัก ณ ที่จ่าย', whtPct(r.whtRate))}${kv('QT', esc(r.qtNo))}${kv('เลขภาษี', esc(r.taxId) + (r.branch ? ' / ' + esc(r.branch) : ''))}${kv('PO', esc(r.poNo))}${kv('งวด', esc(r.installment))}${kv(paid ? 'นัดจ่ายไว้เดิม' : 'ลูกค้านัดจ่าย', paid ? esc(r.promisedDate) : needDate(r) ? `<span class="faint" data-tip="ลูกค้ายังไม่ได้ยืนยันวันจ่าย ระบบใช้วันครบกำหนด ${esc(r.dueDate)} คาดการณ์เงินเข้าไปก่อน">ยังไม่มี</span>` : esc(r.commitDate))}${kv('จ่ายเทียบวันนัด', r.paidVsCommit === '' || r.paidVsCommit === undefined ? '' : r.paidVsCommit < 0 ? `ก่อนนัด ${-r.paidVsCommit} วัน` : r.paidVsCommit > 0 ? `ช้ากว่านัด ${r.paidVsCommit} วัน` : 'ตรงวันนัด')}${kv('RT', esc(r.rtNo))}${kv('วันที่ใบเสร็จ / วันรับเช็ค', esc(r.rtDate))}${kv('วันที่เงินเข้า', esc(r.paidDate))}${kv('ยอดที่รับ', r.paidAmount ? fmt(toNum(r.paidAmount)) : '')}${kv('ค่าธรรมเนียมธนาคาร', r.fee ? fmt(r.fee) : '')}${kv('วิธีจ่าย', esc(r.paymentMethod))}${kv('เหตุผลจ่ายช้า', esc(r.delayReason))}${kv('หมายเหตุ', esc(r.note))}${kv('ที่มา', esc(r.source))}</div>
-    ${r.rounds && r.rounds.length ? `<div class="box"><h4>รอบรับเงิน ${r.partial ? `· รับแล้ว ${fmt(r.received)} จาก ${fmt(r.expectedFull)} เหลือ ${fmt(r.expected)}` : '· รับครบแล้ว'}</h4><div class="log">${r.rounds.map((x, i) => `<div>รอบ ${i + 1} · ${esc(x.paidDate)} · <b>${fmt(x.amount)}</b>${x.fee ? ` + ค่าธรรมเนียม ${fmt(x.fee)}` : ''} · ${esc(x.by || '')}${x.note ? ' · ' + esc(x.note) : ''} · ${x.rt ? `ใบเสร็จ ${esc(x.rt)}` : CAN_RT && D.peakLive ? `<button class="btn btn-g btn-sm" type="button" onclick="roundRt('${id}','${esc(x.noticeId)}')">🧾 ออกใบเสร็จรอบนี้</button>` : 'ยังไม่ออกใบเสร็จ'}</div>`).join('')}</div></div>` : ''}
+    ${r.paymentNote ? `<div class="box"><h4>โน้ตการรับเงิน</h4><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(r.paymentNote)}</div></div>` : ''}
+    ${r.rounds && r.rounds.length ? `<div class="box"><h4>รอบรับเงิน ${r.partial ? `· รับแล้ว ${fmt(r.received)} จาก ${fmt(r.expectedFull)} เหลือ ${fmt(r.expected)}` : '· รับครบแล้ว'}</h4><div class="log">${r.rounds.map((x, i) => `<div>รอบ ${i + 1} · ${esc(x.paidDate)} · <b>${fmt(x.amount)}</b>${x.fee ? ` + ค่าธรรมเนียม ${fmt(x.fee)}` : ''} · ${esc(x.by || '')}${x.note ? `<div style="white-space:pre-wrap;overflow-wrap:anywhere">โน้ตการรับเงิน · ${esc(x.note)}</div>` : ''} · ${x.rt ? `ใบเสร็จ ${esc(x.rt)}` : CAN_RT && D.peakLive ? `<button class="btn btn-g btn-sm" type="button" onclick="roundRt('${id}','${esc(x.noticeId)}')">🧾 ออกใบเสร็จรอบนี้</button>` : 'ยังไม่ออกใบเสร็จ'}</div>`).join('')}</div></div>` : ''}
     <div class="box"><h4>ประวัติการติดตาม</h4><div class="log">${fu}</div></div>
   </td></tr>`;
 }
@@ -738,10 +739,12 @@ function openPaid(iv) {
     <div class="fg"><label for="pd-wht">ลูกค้าหัก ณ ที่จ่าย</label><select id="pd-wht" onchange="pdWht(this)" data-iv="${esc(iv)}">${whtOpts(whtCur(r))}</select><div class="sub">เปลี่ยนเมื่อลูกค้าหักต่างจากที่ระบุใน INV ระบบจะแก้อัตราใน INV ให้</div></div>
     <div class="row"><div class="fg"><label>วิธีชำระ *</label><select id="pd-mt">${mOpts}</select></div>
     ${paid ? '' : '<div class="fg"><label>สลิป / หลักฐาน *</label><input type="file" id="pd-file" accept=".pdf,.jpg,.jpeg,.png"></div>'}</div>
+    ${paid ? '' : `<div class="fg"><label for="pd-nt">โน้ตการรับเงิน (ถ้ามี)</label>
+      <textarea id="pd-nt" rows="2" maxlength="500" style="width:100%" placeholder="เช่น สลิป 44,156.26 บาท โอนรวม IV-001 และ IV-002 ใบละ 22,078.13 บาท"></textarea>
+      <div class="sub">ถ้าโอนรวมหลายใบ ให้กรอกยอดที่ได้รับเฉพาะ INV นี้ แล้วระบุเลข INV อื่นในโน้ต</div></div>`}
     ${paid || hasRt ? '' : `<div class="row"><div class="fg"><label>ส่งใบเสร็จทาง *</label><select id="pd-ch" onchange="$('pd-em-w').hidden=!/email/.test(this.value);$('pd-ad-w').hidden=!/post/.test(this.value)"><option value="sales">ส่งไฟล์ให้ Sales</option><option value="email">ส่งอีเมลลูกค้า</option><option value="post">ส่งตัวจริงตามที่อยู่</option><option value="email_post">ส่งอีเมลและตัวจริง</option></select></div>
     <div class="fg" id="pd-em-w" hidden><label>อีเมลลูกค้า *</label><input type="email" id="pd-em" maxlength="120" value="${esc(r.financeEmail || '')}"></div></div>
-    <div class="fg" id="pd-ad-w" hidden><label>ที่อยู่ส่งตัวจริง *</label><input type="text" id="pd-ad" maxlength="600" value="${esc(r.deliveryAddress || '')}"></div>
-    <div class="fg"><label>หมายเหตุ</label><input type="text" id="pd-nt" maxlength="500" placeholder="เช่น ลูกค้าโอนจากต่างประเทศ"></div>`}
+    <div class="fg" id="pd-ad-w" hidden><label>ที่อยู่ส่งตัวจริง *</label><input type="text" id="pd-ad" maxlength="600" value="${esc(r.deliveryAddress || '')}"></div>`}
     <div class="fg"><label>เหตุผลที่จ่ายช้า (ถ้ามี)</label><select id="pd-dl">${opt(L.delay, r.delayReason, '—')}</select></div>
     <p class="small">วันนัดจ่ายจะถูกปรับให้เท่ากับวันรับเงิน และระบบเก็บวันนัดเดิมไว้ให้ดูว่าจ่ายก่อนหรือหลังนัด<br>ใบเสร็จ (RT) ฝ่ายบัญชีออกจาก INV นี้ได้หลังบันทึกรับเงิน ที่หน้า รออนุมัติ › ใบเสร็จ${PN.some((n) => n.status === 'new' && String(n.ivNo).toUpperCase() === String(iv).toUpperCase()) ? ' · <b>เซลแจ้งจ่าย INV นี้ไว้แล้ว</b> ยืนยันจากรายการด้านบนจะได้ข้อมูลและสลิปที่เซลแนบ' : ''}</p>`,
     save: async (err) => {
@@ -749,6 +752,7 @@ function openPaid(iv) {
       if (!(fee >= 0)) { err('ค่าธรรมเนียมธนาคารไม่ถูกต้อง'); return false; }
       const body = { action: 'ar_update', ivNo: iv, paidDate: val('pd-dt'), paidAmount: val('pd-am'), paymentMethod: val('pd-mt'), delayReason: val('pd-dl'), whtRate: val('pd-wht'), ...(fee || paid ? { bankFee: fee } : {}) };
       const expNow = paid ? expAt(r, Number(body.whtRate)) : restAt(r, Number(body.whtRate));
+      if (!paid) body.payNote = val('pd-nt').trim();
       const part = !paid && val('pd-part') === '0';
       if (!body.paidDate || !body.paidAmount || !body.paymentMethod) { err('ใส่วันที่เงินเข้า ยอด และวิธีชำระ'); return false; }
       if (body.paidDate > todayIso) { err('วันที่เงินเข้าเป็นวันในอนาคตไม่ได้ ถ้าเงินยังไม่เข้าให้ใช้ปุ่ม "มีใบเสร็จ / เช็คแล้ว รอเงินเข้า"'); return false; }
@@ -758,14 +762,14 @@ function openPaid(iv) {
         if (!fl0) { err('แนบสลิป / หลักฐานการรับเงิน'); return false; }
         if (fl0.size > 3 * 1024 * 1024) { err('ไฟล์ใหญ่เกิน 3 MB'); return false; }
         const round = { amount: toNum(body.paidAmount), fee, paidDate: body.paidDate.split('-').reverse().join('/') };
-        const d = await patch({ action: 'ar_update', ivNo: iv, partial: true, paidDate: body.paidDate, paidAmount: body.paidAmount, ...(fee ? { bankFee: fee } : {}), paymentMethod: body.paymentMethod, whtRate: body.whtRate, payNote: (($('pd-nt') || {}).value || '').trim(), file: { name: fl0.name, type: fl0.type, data: await readB64(fl0) } });
+        const d = await patch({ action: 'ar_update', ivNo: iv, partial: true, paidDate: body.paidDate, paidAmount: body.paidAmount, ...(fee ? { bankFee: fee } : {}), paymentMethod: body.paymentMethod, whtRate: body.whtRate, payNote: body.payNote, file: { name: fl0.name, type: fl0.type, data: await readB64(fl0) } });
         OPEN = null; await done(`บันทึกรับเงินบางส่วน ${iv} แล้ว · รับแล้ว ${fmt(d.received)} เหลือ ${fmt(d.remaining)}`);
         const gv = (k) => (($(k) || {}).value || '').trim();
         offerReceipt(iv, { ch: gv('pd-ch') || 'sales', email: gv('pd-em'), addr: gv('pd-ad'), method: body.paymentMethod }, { ...round, noticeId: d.noticeId });
         return;
       }
       if (!paid && !hasRt) {
-        Object.assign(body, { deliveryChannel: val('pd-ch'), email: val('pd-em'), deliveryAddress: val('pd-ad'), payNote: val('pd-nt') });
+        Object.assign(body, { deliveryChannel: val('pd-ch'), email: val('pd-em'), deliveryAddress: val('pd-ad') });
         if (/email/.test(body.deliveryChannel) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) { err('ใส่อีเมลลูกค้าสำหรับส่งใบเสร็จ'); return false; }
         if (/post/.test(body.deliveryChannel) && !body.deliveryAddress) { err('ใส่ที่อยู่ส่งใบเสร็จตัวจริง'); return false; }
       }

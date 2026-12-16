@@ -386,6 +386,8 @@ async function update(req, res, user) {
   if (can(user, 'approve')) hub.checkSeen(row, text(b.seen, 80));
 
   if (b.action === 'original') {
+    if (!can(user,'request') && !can(user,'approve')) throw bad('ไม่มีสิทธิ์',403);
+    if (b.paperState && (row.status !== 'iv_issued' || !row.peakIvNo || b.paperState !== require('../lib/originals').state(row,false))) throw bad('สถานะเปลี่ยน กรุณารีเฟรช',409);
     const want = b.originalDoc === 'no' ? 'no' : 'yes';
     if (row.originalStatus === 'sent') throw bad('ส่งตัวจริงไปแล้ว', 409);
     if (DEAD.has(row.status)) throw bad(row.status === 'rejected' ? 'คำขอ INV นี้ถูกตีกลับแล้ว' : 'INV ของคำขอนี้ถูกยกเลิกแล้ว', 409);
@@ -394,7 +396,7 @@ async function update(req, res, user) {
     if (want === 'yes' && (!address || !recipient)) throw bad('ใส่ผู้รับและที่อยู่สำหรับส่งเอกสารตัวจริง');
     await hub.updateRow('InvoiceRequests', row._row, {
       originalDoc: want, originalStatus: ORIGINAL[want], originalRecipient: recipient, originalAddress: address,
-      deliveryAddress: address, originalRequestedAt: want === 'yes' ? at : '', updatedAt: at,
+      deliveryAddress: address, originalRequestedAt: want === 'yes' ? (row.originalRequestedAt || at) : '', updatedAt: at,
     });
     await hub.log('catalog', want === 'yes' ? 'original_requested' : 'original_not_needed', id, user.email);
     if (want === 'no' && row.originalStatus === 'requested') {
@@ -1505,7 +1507,7 @@ async function listReceipts(req, res, user) {
   const sees = await visibility(user);
   const waiting = rows.some((r) => r.status === 'new');
   const invs = waiting && can(user, 'approve') ? await hub.readTable('Invoices', { cache: 30e3 }).catch(() => []) : null;
-  const out = rows.filter((r) => sees(r.requestedBy)).reverse().slice(0, 150).map(({ _row, ...r }) => {
+  const out = rows.filter((r) => sees(r.requestedBy)).reverse().filter((r,i) => i < 150 || r.sentStatus === 'waiting').map(({ _row, ...r }) => {
     // For accounting: a waiting request that looks like money already receipted.
     const twins = invs && r.status === 'new' ? rtTwins(r, rows, invs) : [];
     return docLinkFor(user, 'RT', twins.length ? { ...r, twins } : r);
@@ -1660,6 +1662,9 @@ async function rtOriginal(req, res, user) {
   const row = rows.find((x) => x.rtRequestId === text(b.rtRequestId, 40));
   const sees = await visibility(user);
   if (!row || (!can(user, 'approve') && !sees(row.requestedBy))) throw bad('ไม่พบใบเสร็จนี้', 404);
+  if (!can(user,'request') && !can(user,'approve')) throw bad('ไม่มีสิทธิ์',403);
+  const paperState = require('../lib/originals').state(row,true);
+  if (paperState === 'sent' || (b.paperState && b.paperState !== paperState)) throw bad('สถานะเปลี่ยนหรือส่งแล้ว เปิดหน้าขอส่งเอกสารตัวจริงเพื่อติดตาม',409);
   if (row.status !== 'issued') throw bad('ขอส่งตัวจริงได้หลังใบเสร็จออกแล้ว', 409);
   const recipient = text(b.recipient, 120), address = text(b.address, 500);
   if (!recipient || !address) throw bad('ใส่ผู้รับและที่อยู่สำหรับส่งใบเสร็จตัวจริง');
@@ -1931,6 +1936,7 @@ async function importLegacy(req, res, user) {
 }
 
 async function list(req, res, user) {
+  if (req.query?.view === 'paper') return res.status(200).json({ok:true, docs:await require('../lib/originals').list(user), approve:can(user,'approve')});
   if (req.query && req.query.view === 'ar') return arList(req, res, user);
   if (req.query && req.query.view === 'pipeline') return pipelineView(req, res, user);
   if (req.query && req.query.view === 'receipts') return listReceipts(req, res, user);
@@ -1963,7 +1969,7 @@ async function list(req, res, user) {
   const out = rows
     .filter((r) => sees(r.requestedBy))
     .reverse()
-    .slice(0, can(user, 'approve') || can(user, 'team_view') ? 1000 : 300)
+    .filter((r,i) => i < (can(user, 'approve') || can(user, 'team_view') ? 1000 : 300) || r.originalStatus === 'requested')
     .map(({ _row, ...r0 }) => {
       const n = lastNotice.get(r0.ivRequestId);
       const r = n ? { ...r0, payNotice: { noticeId: n.noticeId, status: n.status, source: n.source, paidDate: n.paidDate, amount: n.amount, paymentMethod: n.paymentMethod, slipLink: n.slipLink, deliveryChannel: n.deliveryChannel, email: n.email, deliveryAddress: n.deliveryAddress, accountNote: n.accountNote, salesName: n.salesName, updatedAt: n.updatedAt }, payRounds: rounds.get(r0.ivRequestId) } : r0;
@@ -1982,6 +1988,10 @@ async function inner(req, res) {
     const user = await requireUser(req);
     const act = String((req.body || {}).action || '');
     if (req.method === 'POST') return await ({ legacy_import: importLegacy, peak_report: peakReport, sales_fix: salesFix, receipt: createReceipt, edit: createEdit, pay_notice: createPayNotice }[act] || create)(req, res, user);
+    if (req.method === 'PATCH' && act.startsWith('paper_')) {
+      checkOrigin(req);
+      return res.status(200).json(await require('../lib/originals').follow(user,req.body));
+    }
     if (req.method === 'PATCH' && act === 'qt_adopt') return await adoptQt(req, res, user);
     if (req.method === 'PATCH' && act === 'rt_find') { checkOrigin(req); return await rtFind(req, res, user); }
     if (req.method === 'PATCH') return await (act.startsWith('ar_') ? arUpdate : act.startsWith('rt_') ? updateReceipt : act.startsWith('edit_') ? updateEdit : act.startsWith('pay_') ? updatePayNotice : update)(req, res, user);

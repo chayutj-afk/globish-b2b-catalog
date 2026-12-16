@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ขอส่งเอกสารตัวจริง · Globish Sales Desk</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('gsd_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500&family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+<style>
+main{max-width:980px;margin:auto}
+.filters,.buttons,.heading{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.filters input{flex:2 1 240px}.filters select{flex:1 1 150px}
+.heading{justify-content:space-between}.heading b{font-size:17px;color:var(--head)}
+article{margin:12px 0;overflow-wrap:anywhere}
+article p,details{margin:8px 0}.buttons{margin-top:12px}
+.tag{background:var(--primary-soft);color:var(--primary);border-radius:20px;padding:4px 12px}
+dialog{background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;width:min(92vw,480px);padding:22px}
+dialog::backdrop{background:#0008}dialog label{display:block;margin:12px 0}dialog textarea,dialog input{width:100%}
+#feedback{margin:12px 0;color:var(--head)}#error{color:#dc5124}
+dialog input[type=radio]{width:auto}#more[hidden]{display:none}fieldset{border:1px solid var(--line);border-radius:10px}
+</style></head>
+<body data-page="paper">
+<div class="app"><nav class="rail" id="rail"></nav><div class="main">
+<header class="top"><h1 id="page-title">ขอส่งเอกสารตัวจริง</h1><div class="top-r" id="top-r"></div></header>
+<script src="/shell.js"></script>
+<main>
+<section class="card">
+<h2>ค้นหาเอกสารที่ออกแล้ว</h2>
+<p class="hint">เลือกเอกสารทีละใบ การขอส่ง INV ไม่รวมใบเสร็จ และไม่ออกเอกสารใหม่</p>
+<div class="filters">
+<input id="search" type="search" aria-label="ค้นหาเอกสาร" placeholder="เลข INV / เลขใบเสร็จ / ชื่อลูกค้า">
+<select id="kind" aria-label="ประเภท"><option value="">ทุกประเภท</option><option value="iv">ใบแจ้งหนี้</option><option value="rt">ใบเสร็จ</option></select>
+<select id="status" aria-label="สถานะ"><option value="">ทุกสถานะ</option><option value="new">ยังไม่ขอส่ง</option><option value="waiting">รอส่ง</option><option value="sent">ส่งแล้ว</option><option value="review">รอตรวจสอบ</option><option value="answered">ตรวจสอบแล้ว</option></select>
+<button class="btn btn-g" id="refresh">รีเฟรช</button></div>
+<p><button class="btn btn-g" id="lookup">หาเอกสารไม่เจอ · ขอให้บัญชีตรวจ PEAK</button></p>
+<p class="hint">กรณีเอกสารตกหล่นหรือยังไม่ได้นำเข้า ให้แจ้งเลขเอกสารก่อน เมื่อพบรายการในระบบแล้วจึงยืนยันผู้รับและที่อยู่</p></section>
+<div id="feedback" role="status"></div><div id="count" class="hint"></div>
+<div id="results"></div><button id="more" class="btn btn-g" hidden>แสดงเพิ่ม</button>
+</main></div></div>
+<dialog id="confirmBox"><form id="actionForm">
+<h2 id="title"></h2><p id="identity"></p><div id="fields"></div>
+<div id="error" role="alert"></div>
+<div class="buttons"><button class="btn btn-p" id="submit">ยืนยัน</button><button class="btn btn-g" type="button" id="cancel">ยกเลิก</button></div>
+</form></dialog>
+<script>
+const el = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const labels = {answered:'ตรวจสอบแล้ว',new:'ยังไม่ขอส่ง',waiting:'รอส่ง',sent:'ส่งแล้ว',review:'รอตรวจสอบ'};
+const actions = {paper_lookup:'ขอให้บัญชีตรวจ PEAK',paper_check:'ตรวจเลขใน PEAK',paper_answer:'แจ้งผลตรวจสอบ',send:'ขอส่งตัวจริง',edit:'แก้ผู้รับ / ที่อยู่',paper_follow:'ติดตามการส่ง',paper_missing:'แจ้งว่ายังไม่ได้รับ',paper_resolved:'บันทึกผลตรวจสอบ'};
+let docs = [], approve = false, limit = 20, active, busy = false;
+el('search').value = new URLSearchParams(location.hash.slice(1)).get('q') || '';
+if (new URLSearchParams(location.search).has('review')) el('status').value = 'review';
+const titleOf = d => (d.rt ? 'ใบเสร็จ ' : 'INV ') + d.no;
+async function api(body) {
+  const r = await fetch('/api/invoice-requests' + (body ? '' : '?view=paper'), {
+    method:body ? 'PATCH' : 'GET', cache:'no-store', headers:{'Content-Type':'application/json','x-fresh':'1'},
+    body:body ? JSON.stringify(body) : undefined });
+  const data = await r.json();
+  if (!r.ok || !data.ok) throw Error(data.error || 'บันทึกไม่สำเร็จ');
+  return data;
+}
+async function load(message='') {
+  el('refresh').disabled = true;
+  el('feedback').textContent = 'กำลังโหลด…';
+  try {
+    const data = await api();
+    docs = data.docs; approve = data.approve;
+    el('feedback').textContent = message;
+  } catch (e) { docs = []; el('feedback').textContent = message + ' โหลดรายการไม่ได้ กรุณารีเฟรช · ' + e.message; }
+  finally { el('refresh').disabled = false; render(); }
+}
+function render() {
+  const q = el('search').value.toLowerCase().trim(), kind = el('kind').value, status = el('status').value;
+  const found = docs.filter(d => (!kind || kind === (d.rt ? 'rt' : 'iv')) &&
+    (!status || status === (d.review ? 'review' : d.status)) &&
+    [d.no,d.company,d.ref].some(v => String(v || '').toLowerCase().includes(q)));
+  el('count').textContent = found.length ? 'พบ ' + found.length + ' รายการ' : 'ไม่พบเอกสารที่ออกแล้วใน Sales Desk ตามสิทธิ์ของคุณ ลองค้นด้วยเลขเอกสารหรือติดต่อบัญชี';
+  el('more').hidden = found.length <= limit;
+  el('results').replaceChildren();
+  for (const d of found.slice(0,limit)) {
+    const card = document.createElement('article');
+    card.className = 'card';
+    card.innerHTML = '<div class="heading"><b>'+esc(titleOf(d))+'</b><span class="tag">'+labels[d.review?'review':d.status]+'</span></div>'+
+      '<p>'+esc(d.company)+(d.ref?' · อ้างอิง '+esc(d.ref):'')+'</p>'+
+      (d.answer?'<p>ผลตรวจสอบ · '+esc(d.answer)+'</p>':'')+
+      (d.requested?'<p class="hint">'+(d.lookup?'แจ้งเมื่อ ':'ขอส่งเมื่อ ')+esc(d.requested)+(d.days!=null?' · รอ '+d.days+' วัน':'')+'</p>':'')+
+      (d.status==='sent'?'<p>ส่งเมื่อ '+esc(d.sent || 'ไม่ระบุ')+' · เลขพัสดุ '+esc(d.tracking || 'ไม่ได้ระบุ')+'</p>':'')+
+      (d.status!=='new'?'<p class="hint">'+esc([d.recipient,d.address].filter(Boolean).join(' · '))+'</p>':'')+
+      (d.history.length?'<details><summary>ประวัติการจัดส่ง</summary>'+d.history.map(h=>'<p>'+esc([h.at,h.label,h.note].filter(Boolean).join(' · '))+'</p>').join('')+'</details>':'');
+    const buttons = document.createElement('div'); buttons.className='buttons';
+    const choices = d.lookup ? (approve && d.review ? ['paper_check','paper_answer'] : []) : d.review ? (approve?['paper_resolved']:[]) : d.status==='new'?['send']:d.status==='waiting'?['paper_follow','edit']:['paper_missing'];
+    if (d.editable) choices.forEach((key,i)=>{
+      const b = document.createElement('button'); b.className='btn '+(i?'btn-g':'btn-p'); b.textContent=actions[key];
+      b.onclick=()=>openForm(d,key); buttons.append(b);
+    });
+    if (approve && d.status==='waiting') {
+      const a=document.createElement('a'); a.href='/request#pend?t='+(d.rt?'rt':'orig')+'&q='+encodeURIComponent(d.no);
+      a.textContent='ไปคิวบันทึกการส่ง'; buttons.append(a);
+    }
+    card.append(buttons); el('results').append(card);
+  }
+}
+el('lookup').onclick=()=>openForm({no:'',company:''},'paper_lookup');
+function openForm(d,key) {
+  active={d,key};
+  el('title').textContent=actions[key]; el('identity').textContent=titleOf(d)+' · '+d.company;
+  el('error').textContent='';
+  if (key==='paper_lookup') {
+    el('identity').textContent='แจ้งตรวจสอบเท่านั้น ยังไม่จัดส่งหรือออกเอกสารใหม่';
+    el('fields').innerHTML='<fieldset><legend>ประเภท</legend><label><input type="radio" name="kind" id="docIv" required> INV</label><label><input type="radio" name="kind" id="docRt" required> ใบเสร็จ</label></fieldset><label>เลขเอกสารเต็ม<input id="docNo" required maxlength="60"></label>';
+    el('docNo').value=el('search').value.trim();el('docIv').checked=el('kind').value==='iv';el('docRt').checked=el('kind').value==='rt';
+  } else if (key==='paper_check') {
+    el('fields').textContent='อ่านสถานะจาก PEAK เท่านั้น ไม่เปลี่ยนข้อมูลหรือสั่งจัดส่ง';
+  } else if (key==='paper_answer') {
+    el('fields').innerHTML='<label>ผลตรวจสอบและขั้นตอนถัดไปสำหรับผู้แจ้ง<textarea id="note" required maxlength="300"></textarea></label>กรุณาไม่ใส่ข้อมูลส่วนบุคคล รายการตรวจสอบจะปิดเมื่อยืนยัน';
+  } else if (key==='send'||key==='edit') {
+    el('fields').innerHTML='<label>ผู้รับเอกสาร<input id="recipient" required maxlength="120"></label><label>ที่อยู่จัดส่ง<textarea id="address" rows="4" required maxlength="500"></textarea></label>';
+    const parts=String(d.address || '').split(' · ');
+    el('recipient').value=d.rt && parts.length>1 ? parts.shift() : d.recipient || '';
+    el('address').value=parts.join(' · ');
+  } else if (key==='paper_resolved') {
+    el('fields').innerHTML='<label>ผลตรวจสอบที่ฝ่ายขายจะเห็น<textarea id="note" required maxlength="300"></textarea></label>ระบบจะปิดการติดตามโดยไม่สร้างงานส่งซ้ำ';
+  } else el('fields').textContent='แจ้งบัญชีให้ตรวจสอบรายการเดิม โดยไม่ออกเอกสารหรือสร้างงานส่งซ้ำ';
+  el('confirmBox').showModal();
+}
+el('actionForm').onsubmit=async e=>{
+  e.preventDefault(); if (busy) return;
+  const {d,key}=active;
+  let body={id:d.id,action:key,note:el('note')?.value.trim()};
+  if (key==='paper_lookup') body={action:key,no:el('docNo').value.trim(),rt:el('docRt').checked};
+  if (key==='send'||key==='edit') {
+    body={...(d.rt?{action:'rt_original',rtRequestId:d.id}:{action:'original',ivRequestId:d.id,originalDoc:'yes'}),
+      paperState:d.status,recipient:el('recipient').value.trim(),address:el('address').value.trim()};
+    if (!body.recipient || !body.address || (d.rt && body.recipient.length+body.address.length>597)) {
+      el('error').textContent='กรอกผู้รับและที่อยู่ให้ครบ รวมกันไม่เกิน 597 ตัวอักษร';return;
+    }
+  }
+  busy=true; el('submit').disabled=el('cancel').disabled=true;
+  try {
+    const result=await api(body);
+    if (result.check) { el('fields').textContent=result.check; return; }
+    if (key==='paper_lookup') { d.no=body.no; d.rt=body.rt; el('search').value=body.no; el('kind').value=''; }
+    el('confirmBox').close();
+    el('status').value='';
+    await load(titleOf(d)+' · บันทึกแล้ว'+(result.notified===false?' แต่ส่งแจ้งเตือนแชตไม่สำเร็จ':''));
+  } catch (err) { el('error').textContent=err.message; }
+  finally {busy=false;el('submit').disabled=el('cancel').disabled=false;}
+};
+el('confirmBox').oncancel=e=>{if(busy)e.preventDefault();};
+el('cancel').onclick=()=>el('confirmBox').close();
+el('refresh').onclick=()=>load();
+for (const id of ['search','kind','status']) el(id).oninput=()=>{limit=20;render();};
+el('more').onclick=()=>{limit+=20;render();};
+load();
+</script></body></html>

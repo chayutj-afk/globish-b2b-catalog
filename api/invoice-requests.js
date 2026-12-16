@@ -602,6 +602,12 @@ async function arSees(user) {
     return (['b2b', 'b2c'].includes(t) ? t : row.segment === 'B2B' ? 'b2b' : 'b2c') === user.team;
   };
 }
+function singlePaymentNote(r, xs) {
+  // A single payment must not trigger the per-round receipt controls.
+  if (r.state !== 'Paid' || r.partial || xs?.length !== 1) return undefined;
+  return xs[0].note || undefined;
+}
+
 // Money in, one entry per time it came in: an INV paid in several rounds counts each round on its own date
 // (also while the INV is still open); any other paid INV counts once, on its paid date.
 function cashEvents(all, roundsOf) {
@@ -954,6 +960,7 @@ async function arList(req, res, user) {
   const out = keep.map(({ _row, issueMs, dueMs, paidMs, planMs, paidWeekMs, preVatN, ...r }) => ({ ...r, ...(contact.get(r.ivRequestId) || {}), followUps: (byIv.get(r.ivNo) || []).slice(-20).map(({ _row: x, ...f }) => f),
     // Only worth showing when the INV was (or is being) paid in more than one round.
     rounds: roundsOf(r) || undefined,
+    paymentNote: singlePaymentNote(r, rounds.get(String(r.ivNo).toUpperCase())),
     // Rounds paid through Whitehouse (any INV): their WH receipt has to be replaced, never added to.
     wh: (() => { const xs = (rounds.get(String(r.ivNo).toUpperCase()) || []).filter((x) => x.wh).map((x) => ({ noticeId: x.noticeId, paidDate: x.paidDate, amount: x.amount, order: x.wh.order, receipt: x.wh.receipt, rt: x.rt || '' })); return xs.length ? xs : undefined; })() }));
   const canOwner = isOp(user) || can(user, 'team_view');
@@ -1988,4 +1995,4 @@ async function inner(req, res) {
 module.exports.issueInv = issueInv;
 module.exports.finishRt = finishRt;
 module.exports.refreshFromPeak = refreshFromPeak;
-module.exports._test = { validate, alreadyInvoiced };
+module.exports._test = { validate, alreadyInvoiced, singlePaymentNote };

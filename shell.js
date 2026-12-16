@@ -8,6 +8,7 @@
     catalog: '<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 9v10"/>',
     qt: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
     inv: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+    paper: '<path d="M3 5h18v14H3zM3 6l9 7 9-7"/>',
     rt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="m9 11 2 2 4-4"/>',
     mine: '<path d="M3 7h6l2 2h10v10H3z"/>',
     pend: '<path d="M20 6 9 17l-5-5"/>',
@@ -33,6 +34,7 @@
     { k: 'qt', href: '/request#qt', label: 'ขอ QT', id: 'nav-qt', gate: 'request' },
     { k: 'inv', href: '/request#inv', label: 'ขอ INV', id: 'nav-inv', gate: 'request' },
     { k: 'rt', href: '/request#rt', label: 'ขอใบเสร็จ', id: 'nav-rt', gate: 'request' },
+    { k: 'paper', href: '/originals', label: 'ส่งตัวจริง', gate: 'paper' },
     { k: 'mine', href: '/request#mine', label: 'คำขอของฉัน', id: 'nav-mine', gate: 'mine' },
     { k: 'pend', href: '/request#pend', label: 'รออนุมัติ', id: 'nav-pend', gate: 'approve', badge: 'pend-count' },
     { k: 'ar', href: '/ar', label: 'ติดตามหนี้', gate: 'ar_view', badge: 'ar-pay-n' },
@@ -92,7 +94,7 @@
     }
     // data-gate = a permission name (see lib/users.js PERMS); a few combined gates below.
     const P = new Set(u.perms || []);
-    const extra = { op: P.has('approve'), admin: P.has('users'), mine: P.has('request') || P.has('team_view'), tools: P.has('users') || P.has('import'), tools2: P.has('users') || P.has('import') || P.has('approve') || P.has('ar_view') };
+    const extra = { paper: P.has('request') || P.has('approve'), op: P.has('approve'), admin: P.has('users'), mine: P.has('request') || P.has('team_view'), tools: P.has('users') || P.has('import'), tools2: P.has('users') || P.has('import') || P.has('approve') || P.has('ar_view') };
     document.querySelectorAll('[data-gate]').forEach((el) => { const g = el.dataset.gate; el.hidden = !(g in extra ? extra[g] : P.has(g)); });
     const main = P.has('approve') ? ['home', 'pend', 'ar', 'mine'] : P.has('ar_view') && !P.has('request') ? ['home', 'ar', 'catalog', 'mine'] : ['home', 'qt', 'inv', 'mine'];
     document.querySelectorAll('#rail a.ri:not(#m-more)').forEach((a) => {

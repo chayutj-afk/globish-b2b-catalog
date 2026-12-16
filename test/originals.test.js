@@ -2,9 +2,9 @@ const {test,beforeEach}=require('node:test');
 const assert=require('node:assert/strict');
 const hub=require('../lib/hub'), peak=require('../lib/peak'), paper=require('../lib/originals');
 const sales={email:'a@example.invalid',perms:['request']}, op={email:'b@example.invalid',perms:['approve']};
-const iv={status:'iv_issued',ivRequestId:'I1',peakIvNo:'IV-001',requestedBy:sales.email};
-const rt={status:'issued',rtRequestId:'R1',peakRtNo:'RT-001',requestedBy:sales.email,refDoc:'IV-001'};
-const lookup={action:'paper_lookup',rt:true,no:' rt-001 '};
+const iv={status:'iv_issued',ivRequestId:'I1',peakIvNo:'IV-20261200001',requestedBy:sales.email};
+const rt={status:'issued',rtRequestId:'R1',peakRtNo:'RT-20261200001',requestedBy:sales.email,refDoc:'IV-20261200001'};
+const lookup={action:'paper_lookup',rt:true,no:' rt-20261200001 '};
 let db;
 beforeEach(()=>{
   db={SyncLog:[],InvoiceRequests:[],ReceiptRequests:[]};
@@ -18,13 +18,13 @@ test('only issued and visible, independent invoice and receipt, digital delivery
   db.InvoiceRequests=[iv,{...iv,peakIvNo:'IV-002',requestedBy:op.email},{...iv,peakIvNo:'IV-003',status:'new'}];
   db.ReceiptRequests=[{...rt,sentStatus:'sent',deliveryChannel:'ส่งอีเมลลูกค้า'}];
   const docs=await paper.list(sales);
-  assert.deepEqual(docs.map(d=>d.no),['RT-001','IV-001']);
+  assert.deepEqual(docs.map(d=>d.no),['RT-20261200001','IV-20261200001']);
   assert.equal(docs[0].status,'new');
   assert.equal(paper.state({sentStatus:'sent',deliveryChannel:'ส่งตัวจริงตามที่อยู่'},true),'sent');
   await assert.rejects(paper.list({perms:[]}),{status:403});
 });
 test('follow keeps one shipping job and original request date',async()=>{
-  db.InvoiceRequests=[iv,{...iv,originalStatus:'requested',originalRequestedAt:'12/12/2026 22:00'}];
+  db.InvoiceRequests=[iv,{...iv,originalStatus:'requested',originalRecipient:'QA',originalAddress:'19 Demo Road',originalRequestedAt:'12/12/2026 22:00'}];
   const follow={id:'I1',action:'paper_follow'};
   await paper.follow(sales,follow);
   await assert.rejects(paper.follow(sales,follow));
@@ -49,8 +49,8 @@ test('missing receipt, exact read-only PEAK check by accounting, answer visible 
   const b={id,action:'paper_check'};
   await assert.rejects(paper.follow(sales,b));await assert.rejects(paper.follow(op,b));
   peak.mode=()=> 'prod';
-  for(const [code,isVoid,expected] of [['RT-002',0,/ไม่พบ/],['RT-001',1,/ห้าม/],['RT-001',0,/พบเอกสารอนุมัติ/]]){
-    peak.findReceiptByCode=async no=>{assert.equal(no,'RT-001');return {code,isVoid,status:'approved'}};
+  for(const [code,isVoid,expected] of [['RT-002',0,/ไม่พบ/],['RT-20261200001',1,/ห้าม/],['RT-20261200001',0,/พบเอกสารอนุมัติ/]]){
+    peak.findReceiptByCode=async no=>{assert.equal(no,'RT-20261200001');return {code,isVoid,status:'approved'}};
     assert.match((await paper.follow(op,b)).check,expected);
   }
   await paper.follow(op,{id,action:'paper_answer',note:'check number'});
@@ -58,7 +58,7 @@ test('missing receipt, exact read-only PEAK check by accounting, answer visible 
   assert.equal(db.ReceiptRequests.length,0);
 });
 test('import links to real invoice only for matching owner, preserving history',async()=>{
-  const b={...lookup,no:'IV-001',rt:false};
+  const b={...lookup,no:'IV-20261200001',rt:false};
   await paper.follow(sales,b);
   db.InvoiceRequests=[{...iv,requestedBy:op.email}];
   assert.equal((await paper.list(op)).length,2);

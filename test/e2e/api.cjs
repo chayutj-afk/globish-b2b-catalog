@@ -153,7 +153,7 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   [s, j] = await call(BENZ, 'POST', '/api/invoice-requests', ivBody(r, { opportunityId: 'CRM-LEAD-2026-14563' })); ok(s === 400 && /convert/.test(j.error || ''), 'INV with a Lead ID is refused: the lead must be converted first ' + s + ' ' + (j.error || '').slice(0, 60));
   [s, j] = await call(BENZ, 'POST', '/api/invoice-requests', ivBody(r, { file: undefined })); ok(s === 400, 'evidence file required');
   [s, j] = await call(BENZ, 'POST', '/api/invoice-requests', ivBody(r, { invoices: [{ amount: 40000, students: 2, wantedIssueDate: '2026-11-20', creditTermDays: 30, originalDoc: 'no' }] })); ok(s === 400 && /เกินยอด/.test(j.error), 'over the QT without a reason refused');
-  [s, j] = await call(BENZ, 'POST', '/api/invoice-requests', ivBody(r, { invoices: [{ amount: 15900, students: 1, wantedIssueDate: '2026-11-20', creditTermDays: 30, originalDoc: 'no', label: 'งวด 1' }, { amount: 15900, students: 1, wantedIssueDate: '2026-12-20', creditTermDays: 30, originalDoc: 'yes', originalRecipient: 'คุณเอ', originalAddress: '1 ถนน', label: 'งวด 2' }] }));
+  [s, j] = await call(BENZ, 'POST', '/api/invoice-requests', ivBody(r, { invoices: [{ amount: 15900, students: 1, wantedIssueDate: '2026-11-20', creditTermDays: 30, originalDoc: 'no', label: 'งวด 1' }, { amount: 15900, students: 1, wantedIssueDate: '2026-12-20', creditTermDays: 30, originalDoc: 'yes', originalRecipient: 'คุณเอ', originalAddress: '1 ถนนสีลม 10500', label: 'งวด 2' }] }));
   ok(s === 200 && j.ivRequestIds.length === 2 && j.remaining === 0, '2 instalments accepted, nothing left: ' + (j.error || j.remaining));
   const [iv1, iv2] = j.ivRequestIds || [];
   ok(req(q1).status === 'iv_requested', 'QT → iv_requested');
@@ -180,7 +180,7 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   let a2 = ivr(iv2); setPeak((p) => { const x = p.invoices.find((y) => y.id === a2.peakIvId); x.status = 'Approve'; x.issuedDate = '20261220'; x.dueDate = '20270119'; });
   [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { ivRequestId: iv2, action: 'iv_check' }); a2 = ivr(iv2);
   ok(s === 200 && a2.status === 'iv_issued' && arRow(a2.peakIvNo), 'button: approved in PEAK → issued + AR row');
-  [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { ivRequestId: iv2, action: 'original_sent', trackingNo: 'TH1' }); ok(s === 200 && ivr(iv2).trackingNo === 'TH1', 'original sent with tracking');
+  [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { ivRequestId: iv2, action: 'original_sent', confirmNo:ivr(iv2).peakIvNo, confirmAddress:'คุณเอ · 1 ถนนสีลม 10500', trackingNo: 'TH1' }); ok(s === 200 && ivr(iv2).trackingNo === 'TH1', 'original sent with tracking');
   [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { ivRequestId: iv2, action: 'original_sent' }); ok(s === 409, 'original sent twice → 409');
 
   console.log('── 5. imported (legacy) QT → INV, the real PEAK id');
@@ -705,7 +705,7 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
       const x = db().ReceiptRequests.find((y) => y.rtRequestId === r.rtRequestId);
       ok(s === 200 && x.sentStatus === 'waiting' && /ตัวจริง/.test(x.deliveryChannel) && /คุณเอ ฝ่ายการเงิน · 99 ถ.สีลม/.test(x.deliveryAddress) && x.status === 'issued', 'it joins the "send the original" queue with the address: ' + (j.error || x.sentStatus + ' ' + x.deliveryChannel));
       ok(/ขอใบเสร็จตัวจริง/.test((peak().chat || []).map((c) => c.text).pop() || ''), 'accounting are told in chat');
-      [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'rt_sent', rtRequestId: r.rtRequestId, trackingNo: 'TH123' });
+      [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'rt_sent', rtRequestId: r.rtRequestId, confirmNo:x.peakRtNo, confirmAddress:x.deliveryAddress, trackingNo: 'TH123' });
       ok(s === 200 && db().ReceiptRequests.find((y) => y.rtRequestId === r.rtRequestId).sentStatus === 'sent', 'accounting mark it sent as usual: ' + (j.error || '')); }
     const d0 = db().ReceiptRequests.find((x) => x.status === 'new');
     if (d0) { [s, j] = await call(ADMIN, 'PATCH', '/api/invoice-requests', { action: 'rt_original', rtRequestId: d0.rtRequestId, recipient: 'A', address: 'B' }); ok(s === 409, 'not before the receipt is issued: ' + s); } }

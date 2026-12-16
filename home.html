@@ -68,7 +68,7 @@ a.tile .dd{color:var(--muted);font-size:12.5px;line-height:1.6}
 <body data-page="home">
 <div class="app"><nav class="rail" id="rail"></nav><div class="main">
 <header class="top"><h1 id="page-title">Globish Sales Desk</h1><div class="top-r" id="top-r"></div></header>
-<script src="/shell.js"></script>
+<script src="/paper-rules.js"></script><script src="/shell.js"></script>
 <main>
   <p class="hello" id="hello">สวัสดีครับ</p>
 
@@ -76,7 +76,7 @@ a.tile .dd{color:var(--muted);font-size:12.5px;line-height:1.6}
     <a class="stat" href="/request#mine" data-gate="request" hidden><div class="k">คำขอ QT ของฉันที่ยังไม่จบ</div><div class="v" id="s-mine">–</div></a>
     <a class="stat" href="/request#mine" data-gate="request" hidden><div class="k">QT พร้อมส่งลูกค้า</div><div class="v" id="s-ready">–</div></a>
     <a class="stat" href="/request#pend" data-gate="approve" hidden><div class="k">รออนุมัติ (QT + INV)</div><div class="v hot" id="s-pend">–</div></a>
-    <a class="stat" href="/request#pend" data-gate="approve" hidden><div class="k">ต้องส่งเอกสารตัวจริง</div><div class="v" id="s-orig">–</div></a>
+    <a class="stat" href="/request#pend" data-gate="approve" hidden><div class="k">รอส่ง INV</div><div class="v" id="s-orig">–</div></a>
   </div>
 
   <section class="cashd" id="cashd" hidden>
@@ -180,7 +180,7 @@ a.tile .dd{color:var(--muted);font-size:12.5px;line-height:1.6}
       document.getElementById('s-ready').textContent = mine.filter(function (q) { return q.status === 'qt_approved'; }).length;
       if ((u.perms || []).includes('approve')) {
         document.getElementById('s-pend').textContent = reqs.filter(function (q) { return ['new', 'needs_contact', 'needs_service_code', 'needs_review', 'qt_error', 'qt_draft'].indexOf(q.status) >= 0; }).length + ivs.filter(function (v) { return v.status === 'new' || v.status === 'iv_draft'; }).length;
-        document.getElementById('s-orig').textContent = ivs.filter(function (v) { return v.originalStatus === 'requested' && v.status === 'iv_issued'; }).length;
+        document.getElementById('s-orig').textContent = ivs.filter(function (v) { return v.originalStatus === 'requested' && v.status === 'iv_issued' && v.peakIvNo && PaperRules.destination(v,false).ready; }).length;
       }
     });
   });

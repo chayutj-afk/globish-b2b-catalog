@@ -297,9 +297,9 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 <section id="tab-pend" class="tab">
   <div id="pend-seg">
     <div class="queue-head"><b>งานเอกสาร</b>    <button class="btn btn-g btn-sm" onclick="loadAll();if(!$('pend-hist').hidden)histLoad()">↻ รีเฟรช</button></div>
-    <div class="queue-row"><button type="button" class="on" onclick="setPend('qt',this)">ใบเสนอราคา <span id="pend-qt-n"></span></button><button type="button" class="" onclick="setPend('inv',this)">ใบแจ้งหนี้ <span id="pend-inv-n"></span></button><button type="button" class="" onclick="setPend('rt',this)">ออกใบเสร็จ <span id="pend-rt-n"></span></button><button type="button" class="" onclick="setPend('edit',this)">ขอแก้ไข <span id="pend-edit-n"></span></button><button type="button" class="" onclick="setPend('hist',this)">ประวัติ <span id="pend-hist-n"></span></button></div>
+    <div class="queue-row"><button type="button" class="on" onclick="choosePend('qt',this)">ใบเสนอราคา <span id="pend-qt-n"></span></button><button type="button" class="" onclick="choosePend('inv',this)">ใบแจ้งหนี้ <span id="pend-inv-n"></span></button><button type="button" class="" onclick="choosePend('rt',this)">ออกใบเสร็จ <span id="pend-rt-n"></span></button><button type="button" class="" onclick="choosePend('edit',this)">ขอแก้ไข <span id="pend-edit-n"></span></button><button type="button" class="" onclick="choosePend('hist',this)">ประวัติ <span id="pend-hist-n"></span></button></div>
     <div class="queue-head"><b>จัดส่งตัวจริง</b><a href="/originals?review=1">ตรวจเอกสารตกหล่น / ยังไม่ได้รับ ↗</a></div>
-    <div class="queue-row"><button type="button" class="" onclick="setPend('orig',this)">รอส่ง INV <span id="pend-orig-n"></span></button><button type="button" class="" onclick="setPend('post',this)">รอส่ง RT <span id="pend-post-n"></span></button><button type="button" class="" onclick="setPend('hold',this)">รอที่อยู่ <span id="pend-hold-n"></span></button></div>
+    <div class="queue-row"><button type="button" class="" onclick="choosePend('orig',this)">รอส่ง INV <span id="pend-orig-n"></span></button><button type="button" class="" onclick="choosePend('post',this)">รอส่ง RT <span id="pend-post-n"></span></button><button type="button" class="" onclick="choosePend('hold',this)">รอที่อยู่ <span id="pend-hold-n"></span></button></div>
   </div>
   <p class="hint" hidden id="pend-hint-post">ตรวจผู้รับและที่อยู่ก่อนบันทึกส่งใบเสร็จ ใส่เลขพัสดุถ้ามี</p><div id="pend-post" hidden></div>
   <p class="hint" hidden id="pend-hint-hold">ยืนยันผู้รับและที่อยู่ให้ครบก่อนส่ง INV หรือใบเสร็จ</p><div id="pend-hold" hidden><div id="hold-iv"></div><div id="hold-rt"></div><div class="empty" id="hold-empty">ไม่มีเอกสารรอที่อยู่</div></div>
@@ -462,13 +462,16 @@ async function api(url, opts = {}) {
   if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
   return d;
 }
+const PEND_ORDER = ['qt', 'inv', 'rt', 'edit', 'hist', 'orig', 'post', 'hold'];
 function go(tab) {
   // รออนุมัติ is accounting's tab: anyone else who lands on #pend (an old link) goes to their own requests.
   if (tab === 'pend' && ME && !(ME.perms || []).includes('approve')) tab = 'mine';
   ['qt', 'inv', 'rt', 'mine', 'pend'].forEach((t) => { $('tab-' + t).classList.toggle('on', t === tab); $('nav-' + t).classList.toggle('on', t === tab); });
   { const mm = $('m-more'); if (mm) mm.classList.toggle('on', !!document.querySelector('#rail a.ri.on.m-more')); }
   document.documentElement.setAttribute('data-tab', tab);
-  history.replaceState(null, '', '#' + tab);
+  if (DEEP && DEEP.tab !== tab) DEEP = null;
+  const pendingTarget = tab === 'pend' && DEEP && PEND_ORDER.includes(DEEP.t);
+  history.replaceState(null, '', pendingTarget ? '#pend?t=' + DEEP.t : '#' + tab);
   const T = { qt: 'ขอใบเสนอราคา (QT)', inv: 'ขอใบแจ้งหนี้ (INV)', rt: 'ขอใบเสร็จ / ใบกำกับภาษี', mine: 'คำขอของฉัน', pend: 'รออนุมัติ' };
   if ($('page-title')) $('page-title').textContent = T[tab]; document.title = T[tab] + ' · Globish Sales Desk';
   if (tab === 'mine' || tab === 'pend') { AUTO_TAB = tab; loadAll(); }
@@ -489,7 +492,7 @@ function applyDeep() {
   const d = DEEP; if (!d) return; DEEP = null;
   const acct = ME && (ME.perms || []).includes('approve');
   if (d.tab === 'pend' && acct) {
-    const order = ['qt', 'inv', 'rt', 'edit', 'hist', 'orig', 'post', 'hold'], i = order.indexOf(d.t);
+    const order = PEND_ORDER, i = order.indexOf(d.t);
     if (i >= 0) setPend(d.t, document.querySelectorAll('#pend-seg .queue-row button')[i]);
     // Not waiting any more (already handled): show it under My requests instead.
     HIT = { box: 'pend-' + (i >= 0 ? d.t : 'qt'), q: d.q.toLowerCase(), until: Date.now() + 8000, scrolled: false };
@@ -516,13 +519,13 @@ let AUTO_TAB = null;
 function autoTab() {
   const t = AUTO_TAB; AUTO_TAB = null;
   if (t === 'pend') {
-    const order = ['qt', 'inv', 'rt', 'edit', 'hist', 'orig', 'post', 'hold'];
+    const order = PEND_ORDER;
     const cnt = (k) => Number(String(($('pend-' + k + '-n') || {}).textContent || '').replace(/\D/g, '')) || 0;
     const btns = [...document.querySelectorAll('#pend-seg .queue-row button')];
-    const cur = order[btns.findIndex((b) => b.classList.contains('on'))];
-    if (cnt(cur)) return;
-    const i = order.findIndex((k) => cnt(k) > 0);
-    if (i >= 0) setPend(order[i], btns[i]);
+    // Explicit links are handled by applyDeep after the queues are rendered.
+    if (DEEP && DEEP.tab === 'pend' && order.includes(DEEP.t)) return;
+    const i = Math.max(0, order.findIndex(k => cnt(k) > 0));
+    setPend(order[i], btns[i]);
   } else if (t === 'mine') {
     const xs = newsItems(); if (!xs.length) return;
     const order = ['qt', 'inv', 'rt', 'edit'];
@@ -1875,7 +1878,25 @@ async function editAction(id, action) {
 }
 
 // ─── Accountant / Admin: requests waiting for approval ────
-function setPend(w, btn) { document.querySelectorAll('#pend-seg .queue-row button').forEach((b) => b.classList.toggle('on', b === btn)); ['qt', 'inv', 'rt', 'edit', 'hist', 'orig', 'post', 'hold'].forEach((k) => { $('pend-' + k).hidden = w !== k; $('pend-hint-' + k).hidden = w !== k; }); if (w === 'hist' && !HIST) histLoad(); }
+function choosePend(w, btn) {
+  // A click while data is loading takes precedence over automatic routing.
+  AUTO_TAB = null;
+  DEEP = null;
+  HIT = null;
+  setPend(w, btn);
+}
+function setPend(w, btn) {
+  if (!PEND_ORDER.includes(w) || !btn) return;
+  if (document.documentElement.dataset.tab === 'pend') {
+    history.replaceState(null, '', '#pend?t=' + w);
+  }
+  document.querySelectorAll('#pend-seg .queue-row button').forEach(b => b.classList.toggle('on', b === btn));
+  PEND_ORDER.forEach(k => {
+    $('pend-' + k).hidden = w !== k;
+    $('pend-hint-' + k).hidden = w !== k;
+  });
+  if (w === 'hist' && !HIST) histLoad();
+}
 // ── Approval history (accounting). Data: /api/invoice-requests?view=history (SyncLog joined to the requests).
 let HIST = null, H_RES = '', H_OPEN = '', H_SHOW = 50;
 async function histLoad() {
@@ -2311,7 +2332,7 @@ function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
   try { const r = await fetch('/packages.json', { cache: 'no-store' }); if (r.ok) { PKGS = await r.json(); renderItems(); } } catch {}
   try { const d = await api('/api/auth/me'); ME = d.user; $('me').textContent = ME.email; onSegment(); } catch {}
   // A link from a chat message: #mine?t=inv&q=IV-… → that tab, that sub-tab, filtered to that document.
-  const readDeep = (hash) => { const [tab, qs] = String(hash || '').split('?'); const u = new URLSearchParams(qs || ''); if (qs && (tab === 'mine' || tab === 'pend')) DEEP = { tab, t: u.get('t') || '', q: (u.get('q') || '').trim() }; return tab; };
+  const readDeep = (hash) => { const [tab, qs] = String(hash || '').split('?'); const u = new URLSearchParams(qs || ''); DEEP = null; if (qs && (tab === 'mine' || tab === 'pend')) DEEP = { tab, t: u.get('t') || '', q: (u.get('q') || '').trim() }; return tab; };
   const h = readDeep((location.hash || '').slice(1));
   if (['qt', 'inv', 'rt', 'mine', 'pend'].includes(h)) go(h);
   window.addEventListener('hashchange', () => { const t = readDeep(location.hash.slice(1)); if (['qt', 'inv', 'rt', 'mine', 'pend'].includes(t)) go(t); });

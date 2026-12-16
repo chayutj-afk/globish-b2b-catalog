@@ -296,6 +296,7 @@ code{font-size:11px;background:var(--panel-2);padding:2px 5px;border-radius:4px;
 
 <div class="app"><nav class="rail" id="rail"></nav><div class="main">
 <header class="top"><h1 id="page-title">B2B Standard Catalog</h1><div class="top-r" id="top-r"></div></header>
+<script src="/quote-fees.js"></script>
 <script src="/shell.js"></script>
 <main>
 <div class="cat-bar"><nav class="nav">
@@ -366,12 +367,12 @@ code{font-size:11px;background:var(--panel-2);padding:2px 5px;border-radius:4px;
     </div>
 
     <div id="surcharge-block" style="display:none" class="warn">
-      <strong>➕ ค่าเพิ่มเติม (ถ้ามี)</strong>
+      <strong>ประเภทโค้ชและสถานที่</strong>
       <div class="row c2" style="margin-top:10px;margin-bottom:0">
         <div class="fg">
-          <label>International Coach</label>
+          <label>ประเภทโค้ช</label>
           <select id="intl-sel" onchange="calc()">
-            <option value="0">ไม่มี (Thai Coach)</option>
+            <option value="0">Thai Coach</option>
             <option value="nn">Non-Native Coach</option>
             <option value="na">Native Coach</option>
           </select>
@@ -926,14 +927,10 @@ function resetCalc() {
 // ─────────────────────────────────────────────
 // SURCHARGE CONFIG (editable in Operation mode)
 // ─────────────────────────────────────────────
-let SURCHARGE_CFG = {
-  ws_nn:    2000,  // Workshop Non-Native coach per class
-  ws_na:    5000,  // Workshop Native coach per class
-  ws_area:  1000,  // Workshop Onsite area surcharge per class
-  bgc_nn:    500,  // BGC Non-Native coach per person
-  bgc_na:   1000,  // BGC Native coach per person
-  bgc_area:  800,  // BGC Onsite/Hybrid area surcharge per class
-};
+let SURCHARGE_CFG = { ...QuoteFees.rates };
+function packageLabel(pkg) {
+  return pkg.hero === 'Workshop' ? pkg.supp.replace(' (Thai Coach)', '') : pkg.supp;
+}
 
 // ─────────────────────────────────────────────
 // PRODUCT TYPES
@@ -1123,7 +1120,7 @@ function selectType(i) {
       <label>เลือกแพ็กเกจ</label>
       <select id="pkg-sel" onchange="selectPkg(this.value)">
         <option value="">-- กรุณาเลือก --</option>
-        ${pkgs.map(p => `<option value="${p.id}">${p.id} · ${p.supp}${p.dur?' · '+p.dur+'mo':''}${p.qty>1?' · '+p.qty+' คาบ':''}</option>`).join('')}
+        ${pkgs.map(p => `<option value="${p.id}">${p.id} · ${packageLabel(p)}${p.dur?' · '+p.dur+'mo':''}${p.qty>1?' · '+p.qty+' คาบ':''}</option>`).join('')}
       </select>
     </div></div>
     <div id="pkg-info"></div>`;
@@ -1160,7 +1157,7 @@ function selectPCCoach(coachType) {
       <label>เลือกแพ็กเกจ</label>
       <select id="pkg-sel" onchange="selectPkg(this.value)">
         <option value="">-- กรุณาเลือก --</option>
-        ${pkgs.map(p => `<option value="${p.id}">${p.id} · ${p.supp}${p.dur?' · '+p.dur+'mo':''}${p.qty>1?' · '+p.qty+' คาบ':''}</option>`).join('')}
+        ${pkgs.map(p => `<option value="${p.id}">${p.id} · ${packageLabel(p)}${p.dur?' · '+p.dur+'mo':''}${p.qty>1?' · '+p.qty+' คาบ':''}</option>`).join('')}
       </select>
     </div></div>
     <div id="pkg-info"></div>`;
@@ -1176,8 +1173,8 @@ function selectPkg(id) {
   const info = document.getElementById('pkg-info');
   if (pkg) {
     info.innerHTML = `<div class="info">
-      <strong>${pkg.hero}</strong> · ${pkg.supp}<br>
-      Coach: <strong>${pkg.coach}</strong>
+      <strong>${pkg.hero}</strong> · ${packageLabel(pkg)}<br>
+      Coach: <strong id="selected-coach">${pkg.coach}</strong>
       ${pkg.dur ? ` · Duration: <strong>${pkg.dur} เดือน</strong>` : ''}
       ${pkg.qty > 1 ? ` · <strong>${pkg.qty} คาบ</strong>` : ''}
       · Assessment: <strong>${pkg.ass}</strong>
@@ -1308,48 +1305,18 @@ function calc() {
   // Per-class: total = price_per_class × classes. Per-person: total = price_per_person × people
   let base = isPerClass ? pp * numClasses : pp * n;
 
-  // Surcharges
-  let surcharge = 0, surchargeNote = '';
-  const isBGC = pkg.hero === 'Business Group Class';
-  const isWS  = pkg.hero === 'Workshop';
-  if (isBGC || isWS) {
-    const intl    = document.getElementById('intl-sel')?.value || '0';
-    const loc     = document.getElementById('loc-sel')?.value  || 'bkk';
-    const fmt_pkg = getPkgFormat(pkg);
-    const hasArea = fmt_pkg === 'onsite' || fmt_pkg === 'hybrid';
-
-    if (intl !== '0') {
-      if (isWS) {
-        // Workshop: flat per class × numClasses
-        const fee = intl === 'na' ? SURCHARGE_CFG.ws_na : SURCHARGE_CFG.ws_nn;
-        const total_fee = fee * numClasses;
-        surcharge += total_fee;
-        surchargeNote += `Coach (${intl==='na'?'Native':'Non-Native'}): ${fmt(fee)}/class × ${numClasses} = ${fmt(total_fee)} · `;
-      } else {
-        // BGC: per person
-        const fee = intl === 'na' ? SURCHARGE_CFG.bgc_na : SURCHARGE_CFG.bgc_nn;
-        surcharge += fee * n;
-        surchargeNote += `Coach (${intl==='na'?'Native':'Non-Native'}): ${fmt(fee)}/คน × ${n} = ${fmt(fee * n)} · `;
-      }
-    }
-
-    if (loc === 'out' && hasArea) {
-      if (isWS) {
-        const area = SURCHARGE_CFG.ws_area * numClasses;
-        surcharge += area;
-        surchargeNote += `ค่าเดินทาง: ${fmt(SURCHARGE_CFG.ws_area)}/class × ${numClasses} = ${fmt(area)}`;
-      } else {
-        surcharge += SURCHARGE_CFG.bgc_area;
-        surchargeNote += `ค่าเดินทาง (Onsite): ${fmt(SURCHARGE_CFG.bgc_area)}/class`;
-      }
-    }
-    surchargeNote = surchargeNote.replace(/ · $/, '');
-  }
+  const eligible = ['Workshop', 'Business Group Class'].includes(pkg.hero);
+  const intl = eligible ? document.getElementById('intl-sel').value : '0';
+  const loc = eligible && getPkgFormat(pkg) !== 'online' ? document.getElementById('loc-sel').value : 'bkk';
+  const item = { intl, loc, students: n, classes: numClasses };
+  const { coach, fees, total: surcharge } = QuoteFees.calculate(pkg, item, 1, SURCHARGE_CFG);
+  const surchargeNote = fees.map(f => `${f.label}: ${fmt(f.unitPrice)} × ${f.qty} = ${fmt(f.amount)}`).join(' · ');
+  const badge = document.getElementById('selected-coach');
+  if (badge) badge.textContent = coach;
 
   LAST_CALC = {
     pkgId: pkg.id, n, numClasses,
-    intl: (isBGC || isWS) ? (document.getElementById('intl-sel')?.value || '0') : '0',
-    loc: (isBGC || isWS) ? (document.getElementById('loc-sel')?.value || 'bkk') : 'bkk',
+    intl, loc, coach, total: base + surcharge, surcharge,
     unitPrice: pp,
   };
   renderResult({ pkg, pp, base, n, numClasses, surcharge, surchargeNote });
@@ -1371,7 +1338,7 @@ function renderResult(d) {
     <div class="result">
       <div class="res-pkg">📦 ${pkg.id}</div>
       <div class="res-lbl">ราคา${isPerClass ? '/class' : '/คน'}</div>
-      <div class="res-price">${fmt(pp)}</div>
+      <div class="res-price">${fmt(pkg.hero === 'Workshop' ? total / numClasses : pp)}</div>
       <div class="res-unit">${isPerClass
         ? `ต่อ class · ผู้เข้าร่วม ${n}+ คน/class`
         : `สำหรับผู้เรียน ${n}+ คน`}</div>
@@ -1389,15 +1356,15 @@ function renderResult(d) {
       <div class="res-box">
         <strong>📋 สรุปแพ็กเกจ</strong><br>
         🎯 Hero Product: ${pkg.hero}<br>
-        📌 Supplement: ${pkg.supp}<br>
+        📌 Supplement: ${packageLabel(pkg)}<br>
         ${pkg.dur ? `⏱ Duration: ${pkg.dur} เดือน<br>` : ''}
         ${pkg.qty > 1 ? `📚 จำนวนคาบ: ${pkg.qty} คาบ<br>` : ''}
-        👤 Coach: ${pkg.coach}<br>
+        👤 Coach: ${LAST_CALC.coach}<br>
         📊 Assessment: ${pkg.ass}
       </div>
       ${pkg.keyHS ? `
       <div class="res-hs">
-        <div class="res-hs-label">🔑 Key.H.S (บันทึกใน CRM / Pipeline Sheet)</div>
+        <div class="res-hs-label">🔑 Key.H.S แพ็กเกจฐาน (บันทึกใน CRM / Pipeline Sheet)</div>
         <div class="res-hs-code" id="hs-code">${pkg.keyHS}</div>
         <button class="res-hs-copy" onclick="copyHS()">📋 คัดลอก Key.H.S</button>
       </div>` : ''}
@@ -2313,13 +2280,14 @@ async function addToRequest() {
   if (!pkg) return;
   loadCart();
   if (CART.length >= 20) { toast('ใส่ได้ไม่เกิน 20 แพ็กเกจต่อคำขอ'); return; }
-  const qty = LAST_CALC.numClasses ? LAST_CALC.n * LAST_CALC.numClasses : LAST_CALC.n;
+  const check = QuoteFees.calculate(pkg, { ...LAST_CALC, students: LAST_CALC.n, classes: LAST_CALC.numClasses });
+  if (check.total !== LAST_CALC.surcharge) return toast('ค่าเพิ่มที่ทดลองต่างจากราคามาตรฐาน กรุณาคืนค่าก่อนขอ QT');
   const money = (v) => '฿' + Math.round(Number(v) || 0).toLocaleString('th-TH');
   const info = `<table style="width:100%;font-size:13px;border-collapse:collapse">
-    <tr><td style="padding:4px 0;color:var(--muted)">แพ็กเกจ</td><td><b>${escH(pkg.id)}</b></td></tr>
+    <tr><td style="padding:4px 0;color:var(--muted)">แพ็กเกจ</td><td><b>${escH(pkg.id)} · ${escH(LAST_CALC.coach || '')}</b></td></tr>
     <tr><td style="padding:4px 0;color:var(--muted)">ผู้เรียน</td><td>${escH(LAST_CALC.n)} คน${LAST_CALC.numClasses ? ' · ' + escH(LAST_CALC.numClasses) + ' คลาส' : ''}</td></tr>
-    <tr><td style="padding:4px 0;color:var(--muted)">ราคาต่อหน่วย (อ้างอิง)</td><td>${money(LAST_CALC.unitPrice)}</td></tr>
-    <tr><td style="padding:4px 0;color:var(--muted)">รวมโดยประมาณ</td><td><b>${money(LAST_CALC.unitPrice * qty)}</b></td></tr></table>`;
+    <tr><td style="padding:4px 0;color:var(--muted)">ราคาฐานต่อหน่วย</td><td>${money(LAST_CALC.unitPrice)}</td></tr>
+    <tr><td style="padding:4px 0;color:var(--muted)">รวมค่าเพิ่มแล้ว</td><td><b>${money(LAST_CALC.total)}</b></td></tr></table>`;
   const has = CART.length;
   const choice = await dialog({
     title: 'เพิ่มแพ็กเกจนี้เข้าคำขอใบเสนอราคา?',

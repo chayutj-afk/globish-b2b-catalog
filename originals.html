@@ -32,7 +32,7 @@ dialog input[type=radio]{width:auto}button[hidden]{display:none}fieldset{border:
 <div class="filters">
 <input id="search" type="search" aria-label="ค้นหาเอกสาร" placeholder="เลข INV / เลขใบเสร็จ / ชื่อลูกค้า">
 <select id="kind" aria-label="ประเภท"><option value="">ทุกประเภท</option><option value="iv">ใบแจ้งหนี้</option><option value="rt">ใบเสร็จ</option></select>
-<select id="status" aria-label="สถานะ"><option value="">ทุกสถานะ</option><option value="new">ยังไม่ขอส่ง</option><option value="held">รอที่อยู่</option><option value="waiting">รอส่ง</option><option value="sent">ส่งแล้ว</option><option value="review">รอตรวจสอบ</option><option value="answered">ตรวจสอบแล้ว</option></select>
+<select id="status" aria-label="สถานะ"><option value="">ทุกสถานะ</option><option value="track">ที่ขอส่ง / แจ้งตรวจแล้ว</option><option value="new">ยังไม่ขอส่ง</option><option value="held">รอที่อยู่</option><option value="waiting">รอส่ง</option><option value="sent">ส่งแล้ว</option><option value="review">รอตรวจสอบ</option><option value="answered">ตรวจสอบแล้ว</option></select>
 <button class="btn btn-g" id="refresh">รีเฟรช</button></div>
 <p><button class="btn btn-g" id="resetFilters" hidden>ล้างตัวกรองและค้นทุกประเภท</button> <button class="btn btn-g" id="lookup" hidden>หาเอกสารไม่เจอ · ขอให้บัญชีตรวจ PEAK</button></p>
 <p class="hint">กรณีเอกสารตกหล่นหรือยังไม่ได้นำเข้า ให้แจ้งเลขเอกสารก่อน เมื่อพบรายการในระบบแล้วจึงยืนยันผู้รับและที่อยู่</p></section>
@@ -52,6 +52,11 @@ const actions = {paper_lookup:'ขอให้บัญชีตรวจ PEAK',
 let loaded=false;
 let docs = [], approve = false, limit = 20, active, busy = false;
 el('search').value = new URLSearchParams(location.hash.slice(1)).get('q') || '';
+if (new URLSearchParams(location.search).has('track')) {
+  el('status').value='track';
+  document.querySelector('main h2').textContent='ติดตามการส่งตัวจริง';
+  document.querySelector('main .hint').innerHTML='<a href="/request#mine">← คำขอของฉัน</a> · แสดงเอกสารตามสิทธิ์ ค้นด้วยเลขเอกสารหรือชื่อลูกค้า';
+}
 if (new URLSearchParams(location.search).has('review')) el('status').value = 'review';
 const titleOf = d => (d.rt ? 'ใบเสร็จ ' : 'INV ') + d.no;
 async function api(body) {
@@ -78,7 +83,7 @@ function render() {
   const matches=docs.filter(d=>!q || String(d.company||'').toLowerCase().includes(q) ||
     (token && [d.no,d.ref].some(v=>PaperRules.key(v).includes(token))));
   const found=matches.filter(d=>(!kind || kind===(d.rt?'rt':'iv')) &&
-    (!status || status===(d.held?'held':d.review?'review':d.status)));
+    (!status || (status==='track' && d.status!=='new') || status===(d.held?'held':d.review?'review':d.status)));
   el('resetFilters').hidden=!(kind||status);
   el('lookup').hidden=!loaded || !token || matches.length>0 || !!kind || !!status;
   el('count').textContent=!loaded?'':found.length?'พบ '+found.length+' รายการ':

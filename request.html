@@ -79,7 +79,19 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 @media(max-width:760px){.hrow{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;padding:12px 14px}.hrow .t{grid-column:1}.hrow .st{grid-column:2}.hrow .cv{grid-column:3;grid-row:1}.hrow .ti{grid-column:1/-1}.hrow .ti b,.hrow .ti small{white-space:normal}.hrow .am{grid-column:1/3;text-align:left}.hrow .am:empty{display:none}.hrow .who{grid-column:1/-1}.hrow .who small{display:inline;margin-left:4px}.hdet{grid-template-columns:1fr;padding:14px}.hbar .sel{flex:1 1 140px}}
 .pcard.hit{outline:2px solid var(--primary);outline-offset:2px;transition:outline-color .3s}
 </style>
-</head>
+<style>
+#pend-seg,.track-link{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+.queue-head,.track-link{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--head)}
+.queue-head a,.track-link small{font-size:13px}
+.queue-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.queue-row+.queue-head{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.queue-row button{font:inherit;font-size:14px;color:var(--head);cursor:pointer;padding:8px 14px;border:1px solid var(--line);background:var(--panel-2);border-radius:10px;min-height:40px}
+.queue-row span:not(:empty){display:inline-block;padding:1px 7px;background:var(--panel);color:var(--head);border-radius:12px;font-weight:500}
+.queue-row button:hover,.track-link:hover{border-color:var(--primary)}
+.queue-row button.on{background:var(--primary);color:white;border-color:var(--primary)}
+.track-link{text-decoration:none}.track-link strong{color:var(--primary)}.track-link small{display:block;color:var(--muted)}
+@media(max-width:600px){.queue-row button{flex:1 0 auto;padding:7px 9px}.queue-head a{font-size:12px}}
+</style></head>
 <body data-page="request">
 <div class="ov" id="ov-modal" hidden><div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title"><h3 id="m-title"></h3><div class="mb" id="m-body"></div><div class="mf"><button class="btn btn-g" id="m-cancel">ยกเลิก</button><button class="btn btn-p" id="m-ok">ยืนยัน</button></div></div></div>
 <div class="ov" id="ov-load" hidden><div class="ldbox" role="status" aria-live="polite"><div class="spin"></div><b id="ld-text">กำลังดำเนินการ…</b><small id="ld-sub">กรุณารอสักครู่ อย่าปิดหน้านี้</small></div></div>
@@ -283,18 +295,14 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 
 <!-- ═══════════════ MINE ═══════════════ -->
 <section id="tab-pend" class="tab">
-  <p><a href="/originals?review=1">ตรวจเอกสารตกหล่นใน PEAK / ลูกค้ายังไม่ได้รับตัวจริง →</a></p>
-  <div class="filters">
-    <div class="seg" id="pend-seg">
-      <button class="on" onclick="setPend('qt',this)">ใบเสนอราคา <span id="pend-qt-n"></span></button>
-      <button onclick="setPend('inv',this)">ใบแจ้งหนี้ <span id="pend-inv-n"></span></button>
-      <button onclick="setPend('orig',this)">รอส่ง INV <span id="pend-orig-n"></span></button>
-      <button onclick="setPend('rt',this)">ออกใบเสร็จ <span id="pend-rt-n"></span> · รอส่ง RT <span id="rt-ready"></span> · รอที่อยู่ <span id="rt-hold"></span></button>
-      <button onclick="setPend('edit',this)">ขอแก้ไข <span id="pend-edit-n"></span></button>
-      <button onclick="setPend('hist',this)">🕘 ประวัติ</button>
-    </div>
-    <button class="btn btn-g btn-sm" onclick="loadAll();if(!$('pend-hist').hidden)histLoad()">↻ รีเฟรช</button>
+  <div id="pend-seg">
+    <div class="queue-head"><b>งานเอกสาร</b>    <button class="btn btn-g btn-sm" onclick="loadAll();if(!$('pend-hist').hidden)histLoad()">↻ รีเฟรช</button></div>
+    <div class="queue-row"><button type="button" class="on" onclick="setPend('qt',this)">ใบเสนอราคา <span id="pend-qt-n"></span></button><button type="button" class="" onclick="setPend('inv',this)">ใบแจ้งหนี้ <span id="pend-inv-n"></span></button><button type="button" class="" onclick="setPend('rt',this)">ออกใบเสร็จ <span id="pend-rt-n"></span></button><button type="button" class="" onclick="setPend('edit',this)">ขอแก้ไข <span id="pend-edit-n"></span></button><button type="button" class="" onclick="setPend('hist',this)">ประวัติ <span id="pend-hist-n"></span></button></div>
+    <div class="queue-head"><b>จัดส่งตัวจริง</b><a href="/originals?review=1">ตรวจเอกสารตกหล่น / ยังไม่ได้รับ ↗</a></div>
+    <div class="queue-row"><button type="button" class="" onclick="setPend('orig',this)">รอส่ง INV <span id="pend-orig-n"></span></button><button type="button" class="" onclick="setPend('post',this)">รอส่ง RT <span id="pend-post-n"></span></button><button type="button" class="" onclick="setPend('hold',this)">รอที่อยู่ <span id="pend-hold-n"></span></button></div>
   </div>
+  <p class="hint" hidden id="pend-hint-post">ตรวจผู้รับและที่อยู่ก่อนบันทึกส่งใบเสร็จ ใส่เลขพัสดุถ้ามี</p><div id="pend-post" hidden></div>
+  <p class="hint" hidden id="pend-hint-hold">ยืนยันผู้รับและที่อยู่ให้ครบก่อนส่ง INV หรือใบเสร็จ</p><div id="pend-hold" hidden><div id="hold-iv"></div><div id="hold-rt"></div><div class="empty" id="hold-empty">ไม่มีเอกสารรอที่อยู่</div></div>
   <p class="hint" id="pend-hint-qt">ตรวจคำขอแล้วกด <b>อนุมัติ</b> ระบบจะสร้าง QT Draft ใน PEAK ให้ทุกวัน 10:49 และ 17:49 ถ้าไม่ถูกต้องให้ <b>ตีกลับ</b> พร้อมเหตุผล Sales จะเห็นเหตุผลในหน้าคำขอของตัวเอง</p>
   <p class="hint" id="pend-hint-inv" hidden>ออก INV จาก QT ใน PEAK ก่อน แล้วใส่ <b>เลข INV</b> และ <b>ลิงก์เอกสาร INV ใน PEAK</b> แล้วกดอนุมัติ Sales จะเปิดเอกสารจากเลข INV ได้ทันที</p>
   <div id="pend-qt"><div class="empty">กำลังโหลด...</div></div>
@@ -317,6 +325,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 </section>
 
 <section id="tab-mine" class="tab">
+  <a class="track-link" href="/originals?track=1"><div><b>ติดตามการส่งตัวจริง</b><small>ใบแจ้งหนี้และใบเสร็จ · ดูสถานะ เลขพัสดุ และผลตรวจสอบ</small></div><strong>ดูคำขอจัดส่ง →</strong></a>
   <div class="filters">
     <div class="seg" id="mine-seg">
       <button class="on" onclick="setMine('qt',this)">ใบเสนอราคา</button>
@@ -480,11 +489,19 @@ function applyDeep() {
   const d = DEEP; if (!d) return; DEEP = null;
   const acct = ME && (ME.perms || []).includes('approve');
   if (d.tab === 'pend' && acct) {
-    const order = ['qt', 'inv', 'orig', 'rt', 'edit'], i = order.indexOf(d.t);
-    if (i >= 0) setPend(d.t, document.querySelectorAll('#pend-seg button')[i]);
+    const order = ['qt', 'inv', 'rt', 'edit', 'hist', 'orig', 'post', 'hold'], i = order.indexOf(d.t);
+    if (i >= 0) setPend(d.t, document.querySelectorAll('#pend-seg .queue-row button')[i]);
     // Not waiting any more (already handled): show it under My requests instead.
     HIT = { box: 'pend-' + (i >= 0 ? d.t : 'qt'), q: d.q.toLowerCase(), until: Date.now() + 8000, scrolled: false };
     if (markHit()) return;
+    if (d.q && ['orig','rt'].includes(d.t)) {
+      for (const alt of (d.t==='rt'?['post','hold']:['hold'])) {
+        if (!HIT) break;
+        HIT.box='pend-'+alt;
+        setPend(alt, document.querySelectorAll('#pend-seg .queue-row button')[order.indexOf(alt)]);
+        if (markHit()) return;
+      }
+    }
     HIT = null;
     if (!d.q) return;
     go('mine'); DEEP = null; AUTO_TAB = null;
@@ -499,9 +516,9 @@ let AUTO_TAB = null;
 function autoTab() {
   const t = AUTO_TAB; AUTO_TAB = null;
   if (t === 'pend') {
-    const order = ['qt', 'inv', 'orig', 'rt', 'edit'];
+    const order = ['qt', 'inv', 'rt', 'edit', 'hist', 'orig', 'post', 'hold'];
     const cnt = (k) => Number(String(($('pend-' + k + '-n') || {}).textContent || '').replace(/\D/g, '')) || 0;
-    const btns = [...document.querySelectorAll('#pend-seg button')];
+    const btns = [...document.querySelectorAll('#pend-seg .queue-row button')];
     const cur = order[btns.findIndex((b) => b.classList.contains('on'))];
     if (cnt(cur)) return;
     const i = order.findIndex((k) => cnt(k) > 0);
@@ -1661,8 +1678,11 @@ function renderPendingMore() {
   const waitR = RTS.filter((r) => r.status === 'new'), allPost = RTS.filter((r) => r.status === 'issued' && r.sentStatus === 'waiting');
   const ready = r => r.peakRtNo && PaperRules.destination(r,true).ready;
   const postR = allPost.filter(ready), held = allPost.filter(r=>!ready(r));
-  $('rt-ready').textContent=postR.length;
-  $('rt-hold').textContent=held.length;
+  $('pend-post-n').textContent=postR.length;
+  const heldIV=IVS.filter(v=>v.originalStatus==='requested' && v.status==='iv_issued' && !(v.peakIvNo && PaperRules.destination(v,false).ready));
+  $('pend-hold-n').textContent=held.length+heldIV.length;
+  $('hold-empty').hidden=!!(held.length+heldIV.length);
+  $('hold-iv').innerHTML=heldIV.map(v=>`<div class="pcard"><div class="pc-body">${esc(v.peakIvNo || v.ivRequestId)} · ${esc(v.company)} · ${esc(v.originalAddress || 'ยังไม่มีที่อยู่')}</div><a href="/originals#q=${encodeURIComponent(v.peakIvNo || v.ivRequestId)}">ยืนยันผู้รับและที่อยู่</a></div>`).join('');
   const waitE = EDITS.filter((e) => e.status === 'new');
   const rtDraft = RTS.filter((r) => r.status === 'rt_draft');
   // Rounds paid through Whitehouse whose WH receipt has not been replaced yet (also on an INV still part-paid).
@@ -1694,9 +1714,9 @@ function renderPendingMore() {
   const rtDraftHtml = rtDraft.length ? `<div class="sec-h">ใบเสร็จ Draft รออนุมัติใน PEAK <span class="n">${rtDraft.length} รายการ</span></div><p class="hint">ตรวจใบเสร็จใน PEAK (ยอด หัก ณ ที่จ่าย บัญชีที่รับเงิน) อนุมัติใน PEAK แล้วกด <b>เช็กสถานะจาก PEAK</b> (ระบบไม่ได้อนุมัติแทน)</p>` + rtDraft.map((r) => `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">${esc(r.billName)}<small>${esc(r.peakRtNo)} · จาก ${esc(r.refDoc)} · ${esc(r.salesName)}</small></div><div class="pc-amt"><b>${esc(r.deliveryChannel)}</b><span>ส่งใบเสร็จ</span></div></div>${r.accountNote ? `<div class="pc-note small">${esc(r.accountNote)}</div>` : ''}</div>
       <div class="pc-act">${r.peakDocLink ? `<a class="btn btn-o btn-sm" href="${esc(peakEdit(r.peakDocLink, 'receipt'))}" target="_blank" rel="noopener">ตรวจ / อนุมัติใน PEAK ↗</a>` : ''}<span class="sp"></span><button class="btn btn-p btn-sm" onclick="rtCheck('${esc(r.rtRequestId)}')" title="ไม่ได้อนุมัติแทน: อ่านสถานะใบเสร็จจาก PEAK">↻ เช็กสถานะจาก PEAK</button><span id="rtm-${esc(r.rtRequestId)}"></span></div></div>`).join('') : '';
   $('pend-rt').innerHTML = paidHtml + rtDraftHtml + (waitR.length ? waitR.map((r) => card(r) + `<div class="pc-act"><input id="rtn-${esc(r.rtRequestId)}" type="text" maxlength="40" placeholder="เลขใบเสร็จ เช่น 202611A00020" value="${esc(oldRt(r))}" style="width:210px"><input id="rtl-${esc(r.rtRequestId)}" class="grow" type="text" maxlength="500" placeholder="ลิงก์เอกสารใน PEAK *"><button class="btn btn-p btn-sm" onclick="rtAction('${esc(r.rtRequestId)}','rt_issued')">✓ ออกแล้ว</button><span id="rtm-${esc(r.rtRequestId)}"></span>
-      <details class="rej"><summary>ตีกลับ</summary><div class="in"><input id="rtr-${esc(r.rtRequestId)}" type="text" maxlength="500" placeholder="เหตุผล"><button class="btn btn-danger btn-sm" onclick="rtAction('${esc(r.rtRequestId)}','rt_reject')">ตีกลับ</button></div></details></div></div>`).join('') : '<div class="empty">ไม่มีคำขอใบเสร็จรอออก</div>')
-    + (held.length ? '<div class="sec-h">รอที่อยู่ RT ('+held.length+')</div>'+held.map(r=>`<div class="pcard"><div class="pc-body">${esc(r.peakRtNo)} · ${esc(r.billName)} · ${esc(r.deliveryAddress || 'ยังไม่มีที่อยู่')}</div><a href="/originals#q=${encodeURIComponent(r.peakRtNo)}">ยืนยันผู้รับและที่อยู่</a></div>`).join('') : '')
-    + (postR.length ? `<div class="sec-h">รอส่งตัวจริง <span class="n">${postR.length} รายการ</span></div>` + postR.map((r) => `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">${esc(r.billName)}<small>${docLink(r.peakRtNo, r.peakDocLink)} · ${esc(r.salesName)}</small></div></div><div class="pc-note">ส่งที่: ${esc(r.deliveryAddress || r.address)}</div></div><div class="pc-act"><input id="rtk-${esc(r.rtRequestId)}" class="grow" type="text" maxlength="60" placeholder="เลขพัสดุ (ถ้ามี)"><button class="btn btn-p btn-sm" onclick="rtAction('${esc(r.rtRequestId)}','rt_sent')">✅ ส่งแล้ว</button><span id="rtm-${esc(r.rtRequestId)}"></span></div></div>`).join('') : '');
+      <details class="rej"><summary>ตีกลับ</summary><div class="in"><input id="rtr-${esc(r.rtRequestId)}" type="text" maxlength="500" placeholder="เหตุผล"><button class="btn btn-danger btn-sm" onclick="rtAction('${esc(r.rtRequestId)}','rt_reject')">ตีกลับ</button></div></details></div></div>`).join('') : '<div class="empty">ไม่มีคำขอใบเสร็จรอออก</div>');
+  $('hold-rt').innerHTML = (held.length ? '<div class="sec-h">รอที่อยู่ RT ('+held.length+')</div>'+held.map(r=>`<div class="pcard"><div class="pc-body">${esc(r.peakRtNo)} · ${esc(r.billName)} · ${esc(r.deliveryAddress || 'ยังไม่มีที่อยู่')}</div><a href="/originals#q=${encodeURIComponent(r.peakRtNo)}">ยืนยันผู้รับและที่อยู่</a></div>`).join('') : '');
+  $('pend-post').innerHTML = (postR.length ? `<div class="sec-h">รอส่งตัวจริง <span class="n">${postR.length} รายการ</span></div>` + postR.map((r) => `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">${esc(r.billName)}<small>${docLink(r.peakRtNo, r.peakDocLink)} · ${esc(r.salesName)}</small></div></div><div class="pc-note">ส่งที่: ${esc(r.deliveryAddress || r.address)}</div></div><div class="pc-act"><input id="rtk-${esc(r.rtRequestId)}" class="grow" type="text" maxlength="60" placeholder="เลขพัสดุ (ถ้ามี)"><button class="btn btn-p btn-sm" onclick="rtAction('${esc(r.rtRequestId)}','rt_sent')">✅ ส่งแล้ว</button><span id="rtm-${esc(r.rtRequestId)}"></span></div></div>`).join('') : '<div class="empty">ไม่มีใบเสร็จรอส่ง</div>');
   $('pend-edit').innerHTML = waitE.length ? waitE.map((e) => `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">${esc(e.docType)} ${esc(e.docNo)} · ${esc(e.company)}<small>${esc(e.editId)} · ${esc(e.createdAt)} · โดย ${esc(e.salesName)}</small></div></div><div class="pc-note">${esc(e.detail).replace(/\n/g, '<br>')}</div></div>
     ${editForm(e)}</div>`).join('') : '<div class="empty">ไม่มีคำขอแก้ไข</div>';
   if (PEAK_LIVE && paidI.length) fillPayMethods();
@@ -1855,7 +1875,7 @@ async function editAction(id, action) {
 }
 
 // ─── Accountant / Admin: requests waiting for approval ────
-function setPend(w, btn) { document.querySelectorAll('#pend-seg button').forEach((b) => b.classList.toggle('on', b === btn)); ['qt', 'inv', 'orig', 'rt', 'edit', 'hist'].forEach((k) => { $('pend-' + k).hidden = w !== k; $('pend-hint-' + k).hidden = w !== k; }); if (w === 'hist' && !HIST) histLoad(); }
+function setPend(w, btn) { document.querySelectorAll('#pend-seg .queue-row button').forEach((b) => b.classList.toggle('on', b === btn)); ['qt', 'inv', 'rt', 'edit', 'hist', 'orig', 'post', 'hold'].forEach((k) => { $('pend-' + k).hidden = w !== k; $('pend-hint-' + k).hidden = w !== k; }); if (w === 'hist' && !HIST) histLoad(); }
 // ── Approval history (accounting). Data: /api/invoice-requests?view=history (SyncLog joined to the requests).
 let HIST = null, H_RES = '', H_OPEN = '', H_SHOW = 50;
 async function histLoad() {
@@ -1955,7 +1975,7 @@ function renderPending() {
   }
   const n = waitQ.length + fixQ.length + draftQ.length + madeQ.length + waitI.length + readyO.length + editedQ.length + draftI.length + stuckI.length;
   $('pend-orig-n').textContent = String(readyO.length);
-  $('pend-orig').innerHTML = waitO.length ? waitO.map((v) => `<div class="pcard"><div class="pc-body">
+  $('pend-orig').innerHTML = readyO.length ? readyO.map((v) => `<div class="pcard"><div class="pc-body">
       <div class="pc-top"><div class="pc-title">${esc(v.company)}<small>${esc(v.ivRequestId)} · โดย ${esc(v.salesName)}${v.originalRequestedAt ? ' · ขอเมื่อ ' + esc(v.originalRequestedAt) : ''}</small></div>${st(ORIG_ST, v.originalStatus)}</div>
       <div class="facts">
         <div class="f"><span>INV</span><b>${v.peakIvNo ? docLink(v.peakIvNo, v.peakDocLink) : '<span class="warn">ยังไม่ได้ออก INV</span>'}</b></div>

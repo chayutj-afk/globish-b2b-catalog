@@ -411,6 +411,8 @@ async function update(req, res, user) {
   if (b.action === 'original_sent') {
     if (!can(user, 'approve')) throw bad('ไม่มีสิทธิ์อนุมัติเอกสาร', 403);
     // The original can only go out once the INV exists (approved in PEAK, number + link entered).
+    if (!row.peakIvNo || !require('../paper-rules').destination(row,false).ready) throw bad('ต้องมีเลขเอกสาร ผู้รับ และที่อยู่จัดส่งครบก่อนบันทึก',409);
+    if (b.confirmNo !== row.peakIvNo || b.confirmAddress !== row.originalRecipient + ' · ' + row.originalAddress) throw bad('ข้อมูลจัดส่งเปลี่ยน กรุณารีเฟรชและตรวจอีกครั้ง',409);
     if (row.status !== 'iv_issued') throw bad('ยังส่งตัวจริงไม่ได้: ต้องอนุมัติ INV (ใส่เลข INV และลิงก์ PEAK) ก่อน', 409);
     if (row.originalStatus === 'sent') throw bad(`บันทึกว่าส่งตัวจริงไปแล้ว${row.trackingNo ? ' (เลขพัสดุ ' + row.trackingNo + ')' : ''} รีเฟรชหน้าเพื่อดูข้อมูลล่าสุด`, 409);
     if (row.originalStatus !== 'requested') throw bad('ลูกค้ายังไม่ได้ขอเอกสารตัวจริงสำหรับ INV นี้', 409);
@@ -1720,8 +1722,10 @@ async function updateReceipt(req, res, user) {
     if (row.status !== 'rejected') throw bad('คำขอนี้ไม่ได้ถูกตีกลับ', 409);
     await hub.writeChecked('ReceiptRequests', 'rtRequestId', row, { status: 'new', updatedAt: at });
   } else if (b.action === 'rt_sent') {
-    if (row.status !== 'issued') throw bad('ต้องออกใบเสร็จก่อนจึงบันทึกการส่งได้', 409);
     if (row.sentStatus === 'sent') throw bad('บันทึกว่าส่งแล้ว', 409);
+    if (!row.peakRtNo || !require('../paper-rules').destination(row,true).ready || row.sentStatus !== 'waiting') throw bad('ต้องมีเลขเอกสาร ผู้รับ และที่อยู่จัดส่งครบก่อนบันทึก',409);
+    if (b.confirmNo !== row.peakRtNo || b.confirmAddress !== row.deliveryAddress) throw bad('ข้อมูลจัดส่งเปลี่ยน กรุณารีเฟรชและตรวจอีกครั้ง',409);
+    if (row.status !== 'issued') throw bad('ต้องออกใบเสร็จก่อนจึงบันทึกการส่งได้', 409);
     await hub.updateRow('ReceiptRequests', row._row, { sentStatus: 'sent', sentAt: at, trackingNo: text(b.trackingNo, 60), updatedAt: at });
   } else throw bad('คำสั่งไม่ถูกต้อง');
   const owner = ['rt_issued', 'rt_reject'].includes(b.action) ? await notify.at(row.requestedBy, row.salesName) : '';

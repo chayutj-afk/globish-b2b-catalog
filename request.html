@@ -87,7 +87,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 <header class="top"><h1 id="page-title">ขอใบเสนอราคา (QT)</h1><div class="top-r" id="top-r"></div></header>
 <script>(function () { var t = (location.hash || '').slice(1).split('?')[0], T = { qt: 'ขอใบเสนอราคา (QT)', inv: 'ขอใบแจ้งหนี้ (INV)', rt: 'ขอใบเสร็จ / ใบกำกับภาษี', mine: 'คำขอของฉัน', pend: 'รออนุมัติ' }; if (!T[t]) t = 'qt'; document.documentElement.setAttribute('data-tab', t); document.getElementById('page-title').textContent = T[t]; })();</script>
 <script src="/quote-fees.js?v=2"></script>
-<script src="/shell.js"></script>
+<script src="/paper-rules.js"></script><script src="/shell.js"></script>
 
 <main>
 <!-- ═══════════════ QT ═══════════════ -->
@@ -288,8 +288,8 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
     <div class="seg" id="pend-seg">
       <button class="on" onclick="setPend('qt',this)">ใบเสนอราคา <span id="pend-qt-n"></span></button>
       <button onclick="setPend('inv',this)">ใบแจ้งหนี้ <span id="pend-inv-n"></span></button>
-      <button onclick="setPend('orig',this)">ส่งตัวจริง <span id="pend-orig-n"></span></button>
-      <button onclick="setPend('rt',this)">ใบเสร็จ <span id="pend-rt-n"></span></button>
+      <button onclick="setPend('orig',this)">รอส่ง INV <span id="pend-orig-n"></span></button>
+      <button onclick="setPend('rt',this)">ออกใบเสร็จ <span id="pend-rt-n"></span> · รอส่ง RT <span id="rt-ready"></span> · รอที่อยู่ <span id="rt-hold"></span></button>
       <button onclick="setPend('edit',this)">ขอแก้ไข <span id="pend-edit-n"></span></button>
       <button onclick="setPend('hist',this)">🕘 ประวัติ</button>
     </div>
@@ -952,11 +952,25 @@ function newContactOf() {
   const g = (id) => $(id).value.trim();
   return { type: g('nc-type'), prefixNameType: g('nc-prefix'), phone: g('nc-phone'), address: g('nc-addr'), subDistrict: g('nc-sub'), district: g('nc-dist'), province: g('nc-prov'), postCode: g('nc-post'), contactName: g('nc-cname'), contactPhone: g('nc-cphone') };
 }
+function fieldError(id,message) {
+  const box=$(id);
+  const input=box.querySelector('input:not([type=hidden]):not([disabled]),select:not([disabled]),button:not([disabled])') || box;
+  const hint=document.createElement('div');
+  hint.className='err-line';hint.role='alert';hint.id=id+'-validation';hint.textContent=message;
+  const before=input.getAttribute('aria-describedby');
+  input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby',hint.id);
+  if(input.tabIndex<0) input.tabIndex=-1;
+  (box.closest('.fg') || box).insertAdjacentElement(box.closest('.fg')?'beforeend':'afterend',hint);
+  fieldError.clear=()=>{hint.remove();input.removeAttribute('aria-invalid');if(before)input.setAttribute('aria-describedby',before);else input.removeAttribute('aria-describedby');box.removeEventListener('input',fieldError.clear);fieldError.clear=null};
+  box.addEventListener('input',fieldError.clear);
+  input.focus({preventScroll:true});input.scrollIntoView({block:'center'});
+}
 async function submitQT() {
+  fieldError.clear?.();
   if (CART.some(it => kindOf(it) === 'catalog' && !PKGS.some(p => p.id === it.packageId)))
-    return msg('q-msg', 'err', 'โหลดข้อมูลแพ็กเกจไม่ครบ กรุณารีเฟรชหน้า');
+    return fieldError('q-items-card', 'โหลดข้อมูลแพ็กเกจไม่ครบ กรุณารีเฟรชหน้า');
   const automatic = CART.flatMap(it => lineCalc(it).fees.map(f => f.type));
-  if (QuoteFees.conflict(CART, automatic)) return msg('q-msg', 'err', QuoteFees.warning);
+  if (QuoteFees.conflict(CART, automatic)) return fieldError('q-items-card', QuoteFees.warning);
   const v = (id) => $(id).value.trim();
   const seg = v('q-segment');
   const body = {
@@ -965,34 +979,34 @@ async function submitQT() {
     docLang: v('q-lang'), wantedQtDate: v('q-date'), creditTermDays: v('q-term'), whtRate: v('q-wht'), poRequired: v('q-po') === 'yes', note: v('q-note'), customerEmail: v('q-email'), replaces: v('q-replaces'),
     items: CART, newContact: newContactOf(), classPicks: classPicksOf(),
   };
-  if (!seg) return msg('q-msg', 'err', 'เลือกประเภทลูกค้า');
-  if (!CART.length) return msg('q-msg', 'err', 'ยังไม่มีรายการสินค้า');
+  if (!seg) return fieldError('q-segment','เลือกประเภทลูกค้า');
+  if (oppOf(seg) && (!body.opportunityId || !oppIds(body.opportunityId).every(OPP_OK)))
+    return fieldError('q-opp','กรอก CRM-OPP-YYYY-NNNNN หรือ CRM-LEAD-YYYY-NNNNN ให้ครบ');
+  if (!/^\d{13}$/.test(body.taxId)) return fieldError('q-tax','กรอกเลขภาษีหรือเลขบัตรประชาชน 13 หลัก');
   // No PEAK code and the new-customer section is not open: the lookup has not run for this tax ID (or is still
   // running). Look now; when PEAK has no such customer the section opens and the details are asked for.
   if (/^\d{13}$/.test(body.taxId) && !body.clientCode && $('q-newc').hidden) {
     await withLoading('กำลังตรวจลูกค้าใน PEAK…', () => onTaxInput('q'));
     body.clientCode = v('q-client'); body.branch = v('q-branch'); body.company = v('q-company') || body.company; body.newContact = newContactOf();
-    if (!$('q-newc').hidden) { $('q-newc').scrollIntoView({ block: 'center' }); return msg('q-msg', 'err', 'ลูกค้ารายนี้ยังไม่มีใน PEAK กรอกข้อมูลลูกค้าใหม่ (ประเภท ที่อยู่ จังหวัด รหัสไปรษณีย์) ก่อนส่ง'); }
+    if (!$('q-newc').hidden) { $('q-newc').scrollIntoView({ block: 'center' }); return fieldError('nc-type', 'ลูกค้ารายนี้ยังไม่มีใน PEAK กรอกข้อมูลลูกค้าใหม่ (ประเภท ที่อยู่ จังหวัด รหัสไปรษณีย์) ก่อนส่ง'); }
   }
+  if (!/^\d{5}$/.test(body.branch)) return fieldError($('q-branch').getClientRects().length?'q-branch':'q-branch-pick','เลือกหรือกรอกสาขา 5 หลัก');
+  if (!body.company) return fieldError('q-company','กรอกชื่อบริษัทหรือหน่วยงาน');
   const nc = body.newContact;
   if (nc) {
-    if (!nc.type) return msg('q-msg', 'err', 'เลือกประเภทลูกค้าใหม่');
-    if (nc.type === '5' && !nc.prefixNameType) return msg('q-msg', 'err', 'เลือกคำนำหน้าชื่อลูกค้า');
-    if (!nc.address || !nc.province) return msg('q-msg', 'err', 'ใส่ที่อยู่และจังหวัดของลูกค้าใหม่');
-    if (!/^\d{5}$/.test(nc.postCode)) return msg('q-msg', 'err', 'รหัสไปรษณีย์ลูกค้าใหม่ต้องมี 5 หลัก');
+    if (!nc.type) return fieldError('nc-type', 'เลือกประเภทลูกค้าใหม่');
+    if (nc.type === '5' && !nc.prefixNameType) return fieldError('nc-prefix', 'เลือกคำนำหน้าชื่อลูกค้า');
+    if (!nc.address || !nc.province) return fieldError(!nc.address?'nc-addr':'nc-prov', 'ใส่ที่อยู่และจังหวัดของลูกค้าใหม่');
+    if (!/^\d{5}$/.test(nc.postCode)) return fieldError('nc-post', 'รหัสไปรษณีย์ลูกค้าใหม่ต้องมี 5 หลัก');
   }
-  if (CART.some((it) => !KINDS[seg].includes(kindOf(it)))) return msg('q-msg', 'err', `มีรายการที่ลูกค้า ${seg} ใช้ไม่ได้ ลบออกก่อนส่ง`);
-  if (oppOf(seg) && !body.opportunityId) return msg('q-msg', 'err', `ใส่ Opportunity ID หรือ Lead ID จาก CRM สำหรับลูกค้า ${seg}`);
-  if (!body.wantedQtDate) return msg('q-msg', 'err', 'ใส่วันที่ต้องการให้ลงใน QT');
-  if (body.creditTermDays === '') return msg('q-msg', 'err', 'ใส่เครดิตเทอม (วัน)');
-  if (body.whtRate === '') return msg('q-msg', 'err', 'เลือกหัก ณ ที่จ่าย (ไม่หัก / 1% / 2% / 3% / 5%)');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail)) return msg('q-msg', 'err', 'ใส่อีเมลลูกค้าสำหรับส่งเอกสาร');
-  if (body.opportunityId && !oppIds(body.opportunityId).every(OPP_OK)) return msg('q-msg', 'err', 'รหัส CRM ต้องเป็นรูปแบบ CRM-OPP-YYYY-NNNNN หรือ CRM-LEAD-YYYY-NNNNN');
-  if (body.taxId.length !== 13) return msg('q-msg', 'err', 'กรอกเลขประจำตัวผู้เสียภาษี 13 หลัก (บังคับทุกกลุ่มลูกค้า บุคคลธรรมดาใช้เลขบัตรประชาชน)');
-  if (!/^\d{5}$/.test(body.branch)) return msg('q-msg', 'err', 'เลือกหรือกรอกรหัสสาขา 5 หลัก');
+  if (CART.some((it) => !KINDS[seg].includes(kindOf(it)))) return fieldError('q-items-card', `มีรายการที่ลูกค้า ${seg} ใช้ไม่ได้ ลบออกก่อนส่ง`);
+  if (!body.wantedQtDate) return fieldError('q-date', 'ใส่วันที่ต้องการให้ลงใน QT');
+  if (body.creditTermDays === '') return fieldError('q-term', 'ใส่เครดิตเทอม (วัน)');
+  if (body.whtRate === '') return fieldError('q-wht', 'เลือกหัก ณ ที่จ่าย (ไม่หัก / 1% / 2% / 3% / 5%)');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail)) return fieldError('q-email', 'ใส่อีเมลลูกค้าสำหรับส่งเอกสาร');
   const badSvc = CART.find((it) => kindOf(it) === 'service' && it.svc !== 'ok' && it.svc !== 'inactive');
-  if (badSvc) return msg('q-msg', 'err', `รหัส ${badSvc.code || '(ว่าง)'} ไม่พบใน PEAK แก้ก่อนส่ง`);
-  if (!body.company) return msg('q-msg', 'err', 'กรอกชื่อบริษัทหรือหน่วยงาน');
+  if (badSvc) return fieldError('q-items-card', `รหัส ${badSvc.code || '(ว่าง)'} ไม่พบใน PEAK แก้ก่อนส่ง`);
+  if (!CART.length) return fieldError('q-items-card','เพิ่มสินค้าอย่างน้อย 1 รายการ');
   const ok = await ask({ title: 'ยืนยันส่งคำขอใบเสนอราคา', ok: '📨 ส่งคำขอ', html: `<table>
     ${(CLS || []).length ? `<tr><td>กลุ่มใน PEAK</td><td>${CLS.map((g) => `${esc(g.name)}: <b>${esc(body.classPicks[g.code] ? clsName(g.code, body.classPicks[g.code]) : 'ไม่ติด')}</b>`).join(' · ')}</td></tr>` : ''}
     <tr><td>ลูกค้า</td><td><b>${esc(body.company)}</b> (${esc(seg)})${body.newContact ? '<br><span class="small">🆕 ลูกค้าใหม่ ระบบจะสร้างใน PEAK เมื่อฝ่ายบัญชีอนุมัติ</span>' : ''}</td></tr>
@@ -1279,7 +1293,7 @@ function newsItems() {
   EDITS.filter((e) => mine(e) && e.status !== 'new' && s[e.editId] !== e.status).forEach((e) => out.push({ k: e.editId, v: e.status, tab: 'edit',
     t: `${e.status === 'done' ? '✓ ฝ่ายบัญชีแก้' : '✕ ฝ่ายบัญชีไม่แก้ (ปฏิเสธคำขอแก้)'} ${esc(e.docType)} ${esc(e.docNo)}${e.newDocNo ? ' → ' + esc(e.newDocNo) : ''}${e.accountNote ? ' (' + esc(e.accountNote) + ')' : ''}` }));
   RTS.filter((r) => mine(r) && (r.status === 'issued' || r.status === 'rejected') && s['rt:' + r.rtRequestId] !== r.status).forEach((r) => out.push({ k: 'rt:' + r.rtRequestId, v: r.status, tab: 'rt', ref: 'row-' + r.rtRequestId,
-    t: r.status === 'issued' ? `✓ ออกใบเสร็จแล้ว ${docLink(r.peakRtNo, r.peakDocLink)} · ${esc(r.billName)}${r.sentStatus === 'waiting' ? ' · รอส่งตัวจริง' : ''}` : `✕ ฝ่ายบัญชีตีกลับคำขอใบเสร็จ ${esc(r.rtRequestId)} · ${esc(r.billName)}${r.accountNote ? ' (' + esc(r.accountNote) + ')' : ''}` }));
+    t: r.status === 'issued' ? `✓ ออกใบเสร็จแล้ว ${docLink(r.peakRtNo, r.peakDocLink)} · ${esc(r.billName)}${r.sentStatus === 'waiting' ? (PaperRules.destination(r,true).ready?' · รอส่งตัวจริง':' · รอที่อยู่') : ''}` : `✕ ฝ่ายบัญชีตีกลับคำขอใบเสร็จ ${esc(r.rtRequestId)} · ${esc(r.billName)}${r.accountNote ? ' (' + esc(r.accountNote) + ')' : ''}` }));
   IVS.filter((v) => mine(v) && v.ar && v.ar.paidDate && s['pay:' + v.ivRequestId] !== v.ar.paidDate).forEach((v) => out.push({ k: 'pay:' + v.ivRequestId, v: v.ar.paidDate, tab: 'inv', ref: 'row-' + v.ivRequestId,
     t: `💰 ${v.payNotice && v.payNotice.source === 'sales' && v.payNotice.status === 'confirmed' ? 'บัญชียืนยันเงินเข้า' : 'ลูกค้าจ่ายแล้ว'} ${esc(v.peakIvNo)} · ${esc(v.company)} ${fmt(toNum(v.ar.paidAmount))} บาท (${esc(v.ar.paidDate)})` }));
   IVS.filter((v) => mine(v) && v.payNotice && v.payNotice.source === 'sales' && v.payNotice.status === 'rejected' && s['payr:' + v.payNotice.noticeId] !== 'r').forEach((v) => out.push({ k: 'payr:' + v.payNotice.noticeId, v: 'r', tab: 'inv', ref: 'row-' + v.ivRequestId,
@@ -1551,17 +1565,20 @@ function taxHintEl(el, t) { el.textContent = t.length === 13 && !validTax(t) ? '
 // "Has WH already issued a receipt?" must be answered; the number is asked for (and required) only on "yes".
 function oldRtPick() { const yes = $('r-oldhas').value === 'yes'; $('r-oldrt-box').hidden = !yes; if (!yes) $('r-oldrt').value = ''; else $('r-oldrt').focus(); }
 async function submitRT() {
+  fieldError.clear?.();
   const v = (id) => $(id).value.trim();
   const body = { action: 'receipt', segment: v('r-seg'), customerType: ($('r-seg').selectedOptions[0] || { dataset: {} }).dataset.code || '', classPicks: Object.fromEntries((CLS || []).map((g) => [g.code, ($('rcls-' + g.code) || {}).value || ''])), docKind: v('r-kind'), docLang: v('r-lang'), taxId: v('r-tax'), branch: v('r-kind') === 'person' ? '00000' : v('r-branch').padStart(5, '0'),
     billName: v('r-name'), address: v('r-addr'), whStudent: v('r-stu'), packages: v('r-pkg'), refDoc: [v('r-oldrt') ? 'ใบเสร็จเดิม ' + v('r-oldrt').toUpperCase() : '', rtQtNo() ? 'QT ' + rtQtNo() : '', v('r-ref') ? (/^\d+$/.test(v('r-ref')) ? 'Order ' + v('r-ref') : v('r-ref')) : ''].filter(Boolean).join(' · '), description: v('r-desc'),
     price: v('r-price'), discount: v('r-disc'), whtRate: v('r-wht'), paidDate: v('r-paid'), deliveryChannel: v('r-ch'), email: v('r-email'), deliveryAddress: v('r-dlv'), note: v('r-note') };
-  const need = [[body.taxId.length === 13, 'กรอกเลข 13 หลัก'], [body.billName, 'ใส่ชื่อที่ออกในเอกสาร'], [body.address, 'ใส่ที่อยู่ตามเอกสาร'],
+  const need = [[/^\d{13}$/.test(body.taxId), 'กรอกเลข 13 หลัก'], [body.billName, 'ใส่ชื่อที่ออกในเอกสาร'], [body.address, 'ใส่ที่อยู่ตามเอกสาร'],
     [!whNeeded(body.segment) || body.whStudent, 'ใส่ชื่อ / ID ผู้เรียนใน Whitehouse'], [!whNeeded(body.segment) || body.packages, 'ใส่ Package ID / รหัสคอร์ส'], [body.packages || body.description, 'ใส่ชื่อคอร์ส / รายละเอียดที่ให้ขึ้นในเอกสาร'],
     [toNum(body.price) > 0, 'ใส่ราคาขาย'], [body.whtRate !== '', 'เลือกหัก ณ ที่จ่าย'], [v('r-oldhas'), 'เลือกว่า WH ออกใบเสร็จให้ลูกค้าไปแล้วหรือยัง'], [v('r-oldhas') !== 'yes' || v('r-oldrt'), 'ใส่เลขใบเสร็จเดิมจาก Whitehouse'], [body.paidDate, 'ใส่วันที่ลูกค้าชำระ'],
     [!/email/.test(body.deliveryChannel) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email), 'ใส่อีเมลลูกค้าให้ถูกต้อง']];
   need.push([$('r-qt').value !== '__ext' || rtQtNo(), 'ใส่เลขที่ QT นอกระบบ']);
-  const miss = need.find((x) => !x[0]); if (miss) return msg('r-msg', 'err', miss[1]);
-  const f = $('r-file').files[0]; if (f && f.size > 3 * 1024 * 1024) return msg('r-msg', 'err', 'ไฟล์ใหญ่เกิน 3 MB');
+  const fields=['tax','name','addr','stu','pkg','desc','price','wht','oldhas','oldrt','paid','email','qtno'];
+  const first=[12,0,1,2,3,4,8,9,5,6,7,10,11].find(i=>!need[i][0]);
+  if (first!==undefined) return fieldError('r-'+fields[first],need[first][1]);
+  const f = $('r-file').files[0]; if (f && f.size > 3 * 1024 * 1024) return fieldError('r-file', 'ไฟล์ใหญ่เกิน 3 MB');
   const net = toNum(body.price) - toNum(body.discount);
   if (!(await ask({ title: 'ยืนยันส่งคำขอใบเสร็จ', ok: '📨 ส่งคำขอ', html: `<table><tr><td>ออกในนาม</td><td><b>${esc(body.billName)}</b> · ${esc(body.taxId)}</td></tr><tr><td>รายการ</td><td>${esc(body.packages)} ${esc(body.whStudent)}</td></tr>${body.refDoc ? `<tr><td>อ้างอิง</td><td>${esc(body.refDoc)}${/^ใบเสร็จเดิม /.test(body.refDoc) ? '<br><span class="small">บัญชีจะยกเลิกใบเดิม แล้วออกใหม่เลขเดิม</span>' : ''}</td></tr>` : ''}<tr><td>ยอด</td><td>${fmt(toNum(body.price))}${toNum(body.discount) ? ' − ' + fmt(toNum(body.discount)) + ' = <b>' + fmt(net) + '</b>' : ''} · ${whtText(body.whtRate)}</td></tr><tr><td>ส่งเอกสาร</td><td>${esc($('r-ch').selectedOptions[0].text)}${body.email ? ' · ' + esc(body.email) : ''}</td></tr></table>` }))) return;
   const btn = $('r-submit'); btn.disabled = true;
@@ -1594,7 +1611,7 @@ function renderMineMore() {
   const shownR = allR.filter((r) => mineHit(qq, [r.billName, r.peakRtNo, r.rtRequestId, r.refDoc, r.whStudent, r.taxId, r.packages, r.salesName]));
   const shownE = allE.filter((e) => mineHit(qq, [e.company, e.docNo, e.editId, e.detail, e.salesName]));
   MINE_N.rt = qq ? `${shownR.length} จาก ${allR.length} รายการ` : ''; MINE_N.edit = qq ? `${shownE.length} จาก ${allE.length} รายการ` : ''; mineCount();
-  $('mine-rt').innerHTML = shownR.length ? shownR.map((r) => { const nx = forMe(nextRt(r), r); return `<div class="list-row" id="row-${esc(r.rtRequestId)}"><div class="list-head"><div>${r.peakRtNo ? `<span class="list-id">ใบเสร็จ ${r.status === 'issued' ? docLink(r.peakRtNo, r.peakDocLink) : r.status === 'rt_draft' ? `<span title="ใบเสร็จยังเป็น Draft ใน PEAK เปิดเอกสารได้เมื่อฝ่ายบัญชีอนุมัติแล้ว">${esc(r.peakRtNo)} <span class="small">(Draft)</span></span>` : `<span class="mono">${esc(r.peakRtNo)}</span>`}</span>` : '<span class="small">ยังไม่มีเลขใบเสร็จ</span>'} · ${esc(r.billName)}${ownerTag(r)}</div><div>${st(RT_ST, r.status)}${r.sentStatus === 'waiting' && r.status === 'issued' ? ' <span class="st blue">รอส่งตัวจริง</span>' : r.sentStatus === 'sent' ? ' <span class="st green">ส่งแล้ว</span>' : ''}</div></div>
+  $('mine-rt').innerHTML = shownR.length ? shownR.map((r) => { const nx = forMe(nextRt(r), r); return `<div class="list-row" id="row-${esc(r.rtRequestId)}"><div class="list-head"><div>${r.peakRtNo ? `<span class="list-id">ใบเสร็จ ${r.status === 'issued' ? docLink(r.peakRtNo, r.peakDocLink) : r.status === 'rt_draft' ? `<span title="ใบเสร็จยังเป็น Draft ใน PEAK เปิดเอกสารได้เมื่อฝ่ายบัญชีอนุมัติแล้ว">${esc(r.peakRtNo)} <span class="small">(Draft)</span></span>` : `<span class="mono">${esc(r.peakRtNo)}</span>`}</span>` : '<span class="small">ยังไม่มีเลขใบเสร็จ</span>'} · ${esc(r.billName)}${ownerTag(r)}</div><div>${st(RT_ST, r.status)}${r.sentStatus === 'waiting' && r.status === 'issued' ? (PaperRules.destination(r,true).ready?' <span class="st blue">รอส่งตัวจริง</span>':' <span class="st blue">รอที่อยู่</span>') : r.sentStatus === 'sent' ? ' <span class="st green">ส่งแล้ว</span>' : ''}</div></div>
     <div class="next ${nx.you ? 'you' : 'wait'}"><b>${nx.you ? 'ถัดไป (คุณ):' : nx.who ? `ถัดไป (${esc(nx.who)}):` : 'ถัดไป:'}</b> ${nx.t}</div>
     <div class="list-sub">${fmt(toNum(r.price) - toNum(r.discount))} บาท · ${esc(r.packages)} ${esc(r.whStudent)}</div>
     ${r.status === 'rejected' && r.accountNote ? `<div class="pc-note err" style="margin-top:8px">เหตุผล: ${esc(r.accountNote)}</div>` : ''}
@@ -1630,7 +1647,7 @@ function nextRt(r) {
   if (r.status === 'rt_void') return W('ฝ่ายบัญชียกเลิกใบเสร็จนี้ใน PEAK และจะออกใบใหม่');
   if (r.status === 'new') return W('ฝ่ายบัญชีออกใบเสร็จใน PEAK');
   if (r.status === 'rt_draft') return W('ฝ่ายบัญชีอนุมัติใบเสร็จใน PEAK');
-  if (r.sentStatus === 'waiting') return W('ฝ่ายบัญชีส่งใบเสร็จตัวจริง');
+  if (r.sentStatus === 'waiting') return PaperRules.destination(r,true).ready ? W('ฝ่ายบัญชีส่งใบเสร็จตัวจริง') : Y('ยืนยันผู้รับและที่อยู่');
   if (/Sales/i.test(r.deliveryChannel || '') || r.deliveryChannel === 'sales') return Y('กดเลขใบเสร็จเพื่อเปิดไฟล์ แล้วส่งให้ลูกค้า');
   return W('เสร็จแล้ว');
 }
@@ -1641,7 +1658,11 @@ function nextEdit(e) {
   return e.newDocNo && e.newDocNo !== e.docNo ? Y(`ใช้ ${esc(e.newDocNo)} แทน ${esc(e.docNo)} ส่งลูกค้าใบใหม่`) : Y(`แก้ในเลขเดิมแล้ว เปิด ${esc(e.docNo)} จากการ์ดแล้วส่งลูกค้าอีกครั้ง`);
 }
 function renderPendingMore() {
-  const waitR = RTS.filter((r) => r.status === 'new'), postR = RTS.filter((r) => r.status === 'issued' && r.sentStatus === 'waiting');
+  const waitR = RTS.filter((r) => r.status === 'new'), allPost = RTS.filter((r) => r.status === 'issued' && r.sentStatus === 'waiting');
+  const ready = r => r.peakRtNo && PaperRules.destination(r,true).ready;
+  const postR = allPost.filter(ready), held = allPost.filter(r=>!ready(r));
+  $('rt-ready').textContent=postR.length;
+  $('rt-hold').textContent=held.length;
   const waitE = EDITS.filter((e) => e.status === 'new');
   const rtDraft = RTS.filter((r) => r.status === 'rt_draft');
   // Rounds paid through Whitehouse whose WH receipt has not been replaced yet (also on an INV still part-paid).
@@ -1650,7 +1671,7 @@ function renderPendingMore() {
     return (v.payRounds || []).filter((x) => x.status === 'confirmed' && x.wh && !live.some((r) => String(r.note || '').includes('รอบ ' + x.noticeId))); };
   const paidI = IVS.filter((v) => v.ar && v.peakIvNo && (whOpen(v).length || (v.ar.state === 'Paid' && !v.ar.rtNo && !rtDraft.some((r) => r.refDoc === v.peakIvNo))));
   RT_FIND_LIST = paidI.map((v) => v.peakIvNo).filter(Boolean);
-  $('pend-rt-n').textContent = waitR.length + postR.length + paidI.length + rtDraft.length ? `(${waitR.length + postR.length + paidI.length + rtDraft.length})` : '';
+  $('pend-rt-n').textContent = waitR.length + paidI.length + rtDraft.length ? `(${waitR.length + paidI.length + rtDraft.length})` : '';
   $('pend-edit-n').textContent = waitE.length ? `(${waitE.length})` : '';
   const F = (label, val) => (val ? `<div class="f"><span>${label}</span><b>${val}</b></div>` : '');
   const card = (r) => `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">${esc(r.billName)}<small>${esc(r.rtRequestId)} · ${esc(r.createdAt)} · โดย ${esc(r.salesName)}</small></div><div class="pc-amt"><b>${fmt(toNum(r.price) - toNum(r.discount))}</b><span>ราคาหลังส่วนลด</span></div></div>
@@ -1674,6 +1695,7 @@ function renderPendingMore() {
       <div class="pc-act">${r.peakDocLink ? `<a class="btn btn-o btn-sm" href="${esc(peakEdit(r.peakDocLink, 'receipt'))}" target="_blank" rel="noopener">ตรวจ / อนุมัติใน PEAK ↗</a>` : ''}<span class="sp"></span><button class="btn btn-p btn-sm" onclick="rtCheck('${esc(r.rtRequestId)}')" title="ไม่ได้อนุมัติแทน: อ่านสถานะใบเสร็จจาก PEAK">↻ เช็กสถานะจาก PEAK</button><span id="rtm-${esc(r.rtRequestId)}"></span></div></div>`).join('') : '';
   $('pend-rt').innerHTML = paidHtml + rtDraftHtml + (waitR.length ? waitR.map((r) => card(r) + `<div class="pc-act"><input id="rtn-${esc(r.rtRequestId)}" type="text" maxlength="40" placeholder="เลขใบเสร็จ เช่น 202611A00020" value="${esc(oldRt(r))}" style="width:210px"><input id="rtl-${esc(r.rtRequestId)}" class="grow" type="text" maxlength="500" placeholder="ลิงก์เอกสารใน PEAK *"><button class="btn btn-p btn-sm" onclick="rtAction('${esc(r.rtRequestId)}','rt_issued')">✓ ออกแล้ว</button><span id="rtm-${esc(r.rtRequestId)}"></span>
       <details class="rej"><summary>ตีกลับ</summary><div class="in"><input id="rtr-${esc(r.rtRequestId)}" type="text" maxlength="500" placeholder="เหตุผล"><button class="btn btn-danger btn-sm" onclick="rtAction('${esc(r.rtRequestId)}','rt_reject')">ตีกลับ</button></div></details></div></div>`).join('') : '<div class="empty">ไม่มีคำขอใบเสร็จรอออก</div>')
+    + (held.length ? '<div class="sec-h">รอที่อยู่ RT ('+held.length+')</div>'+held.map(r=>`<div class="pcard"><div class="pc-body">${esc(r.peakRtNo)} · ${esc(r.billName)} · ${esc(r.deliveryAddress || 'ยังไม่มีที่อยู่')}</div><a href="/originals#q=${encodeURIComponent(r.peakRtNo)}">ยืนยันผู้รับและที่อยู่</a></div>`).join('') : '')
     + (postR.length ? `<div class="sec-h">รอส่งตัวจริง <span class="n">${postR.length} รายการ</span></div>` + postR.map((r) => `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">${esc(r.billName)}<small>${docLink(r.peakRtNo, r.peakDocLink)} · ${esc(r.salesName)}</small></div></div><div class="pc-note">ส่งที่: ${esc(r.deliveryAddress || r.address)}</div></div><div class="pc-act"><input id="rtk-${esc(r.rtRequestId)}" class="grow" type="text" maxlength="60" placeholder="เลขพัสดุ (ถ้ามี)"><button class="btn btn-p btn-sm" onclick="rtAction('${esc(r.rtRequestId)}','rt_sent')">✅ ส่งแล้ว</button><span id="rtm-${esc(r.rtRequestId)}"></span></div></div>`).join('') : '');
   $('pend-edit').innerHTML = waitE.length ? waitE.map((e) => `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">${esc(e.docType)} ${esc(e.docNo)} · ${esc(e.company)}<small>${esc(e.editId)} · ${esc(e.createdAt)} · โดย ${esc(e.salesName)}</small></div></div><div class="pc-note">${esc(e.detail).replace(/\n/g, '<br>')}</div></div>
     ${editForm(e)}</div>`).join('') : '<div class="empty">ไม่มีคำขอแก้ไข</div>';
@@ -1768,9 +1790,13 @@ async function rtAction(id, action) {
   const g = (k) => (($(k + '-' + id) || {}).value || '').trim();
   if (action === 'rt_issued') { body.peakRtNo = g('rtn'); body.peakDocLink = g('rtl'); if (!body.peakRtNo || !body.peakDocLink) { $('rtm-' + id).innerHTML = '<span class="err-line">ใส่เลขเอกสารและลิงก์ PEAK</span>'; return; } }
   if (action === 'rt_reject') { body.note = g('rtr'); if (!body.note) { $('rtm-' + id).innerHTML = '<span class="err-line">ใส่เหตุผล</span>'; return; } }
-  if (action === 'rt_sent') body.trackingNo = g('rtk');
+  const dest = PaperRules.destination(r,true);
+  if (action === 'rt_sent') {
+    if (!dest.ready || !r.peakRtNo || r.sentStatus !== 'waiting') return;
+    Object.assign(body,{trackingNo:g('rtk'),confirmNo:r.peakRtNo,confirmAddress:r.deliveryAddress});
+  }
   const T = { rt_issued: ['ยืนยันว่าออกใบเสร็จแล้ว?', `เลข ${esc(body.peakRtNo || '')}`], rt_reject: ['ตีกลับคำขอใบเสร็จ?', esc(body.note || '')], rt_sent: ['บันทึกว่าส่งตัวจริงแล้ว?', body.trackingNo ? 'เลขพัสดุ ' + esc(body.trackingNo) : 'ไม่ระบุเลขพัสดุ'] }[action];
-  if (!(await ask({ title: T[0], kind: action === 'rt_reject' ? 'danger' : '', html: `<p><b>${esc(r.billName)}</b></p><p>${T[1]}</p>` }))) return;
+  if (!(await ask({ title: T[0], kind: action === 'rt_reject' ? 'danger' : '', html: `<p><b>${esc(r.billName)}</b></p>${action==='rt_sent'?`<p>เลข RT <b>${esc(r.peakRtNo)}</b><br>ผู้รับ ${esc(dest.recipient)}<br>ที่อยู่ ${esc(dest.address)}</p>`:''}<p>${T[1]}</p>` }))) return;
   try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify(body) }); await loadAll(); }); }
   catch (e) { const el = $('rtm-' + id); if (el) el.innerHTML = `<span class="err-line">${esc(e.message)}</span>`; }
 }
@@ -1916,7 +1942,8 @@ function renderPending() {
   // iv_creating without a Draft id: the creating step never came back → accounting can put it back in the queue.
   const stuckI = IVS.filter((v) => v.status === 'iv_creating' && !v.peakIvId);
   const waitO = IVS.filter((v) => v.originalStatus === 'requested');
-  const readyO = waitO.filter((v) => v.status === 'iv_issued');
+  const canPostIV = v => v.peakIvNo && PaperRules.destination(v,false).ready;
+  const readyO = waitO.filter(v=>v.status==='iv_issued' && canPostIV(v));
   const draftQ = REQS.filter((q) => q.status === 'qt_draft');
   // Approved but no Draft yet (waiting for Claude to write a sales note, PEAK busy, or the sync).
   const madeQ = REQS.filter((q) => q.status === 'approved' || q.status === 'qt_creating');
@@ -1927,7 +1954,7 @@ function renderPending() {
     $('pend-hint-rt').innerHTML = 'INV ที่รับเงินแล้ว: เลือกบัญชีที่เงินเข้า แล้วกด <b>สร้างใบเสร็จ Draft ใน PEAK</b> · คำขอใบเสร็จจาก Sales (ไม่มี INV) ยังออกใน PEAK แล้วใส่เลขเหมือนเดิม';
   }
   const n = waitQ.length + fixQ.length + draftQ.length + madeQ.length + waitI.length + readyO.length + editedQ.length + draftI.length + stuckI.length;
-  $('pend-orig-n').textContent = readyO.length ? `(${readyO.length})` : '';
+  $('pend-orig-n').textContent = String(readyO.length);
   $('pend-orig').innerHTML = waitO.length ? waitO.map((v) => `<div class="pcard"><div class="pc-body">
       <div class="pc-top"><div class="pc-title">${esc(v.company)}<small>${esc(v.ivRequestId)} · โดย ${esc(v.salesName)}${v.originalRequestedAt ? ' · ขอเมื่อ ' + esc(v.originalRequestedAt) : ''}</small></div>${st(ORIG_ST, v.originalStatus)}</div>
       <div class="facts">
@@ -1935,7 +1962,7 @@ function renderPending() {
         <div class="f"><span>จาก QT</span><b>${esc(v.qtNo)}</b></div>
         <div class="f" style="grid-column:span 2"><span>ส่งถึง</span><b>${esc(v.originalRecipient || '-')} · ${esc(v.originalAddress)}</b></div>
       </div></div>
-      ${v.status === 'iv_issued'
+      ${v.status==='iv_issued' && !canPostIV(v) ? `<a href="/originals#q=${encodeURIComponent(v.peakIvNo)}">รอที่อยู่ · ยืนยันผู้รับและที่อยู่</a>` : v.status === 'iv_issued'
         ? `<div class="pc-act"><input id="trk-${esc(v.ivRequestId)}" class="grow" type="text" maxlength="60" placeholder="เลขพัสดุ (ถ้ามี)"><button class="btn btn-p btn-sm" onclick="markSent('${esc(v.ivRequestId)}')">✅ ส่งตัวจริงแล้ว</button></div>`
         : `<div class="pc-act"><span class="small warn">รออนุมัติ INV ก่อน (แท็บ "ใบแจ้งหนี้") แล้วจึงบันทึกการส่งตัวจริงได้</span></div>`}
     </div>`).join('') : '<div class="empty">ไม่มีเอกสารตัวจริงที่ต้องส่ง</div>';
@@ -2176,10 +2203,10 @@ function openOrig(id) {
 // accounting get it in "รอส่งตัวจริง".
 function openRtOrig(id) {
   const r = RTS.find((x) => x.rtRequestId === id) || {};
-  const [rec0, ...adr0] = r.sentStatus === 'waiting' ? String(r.deliveryAddress || '').split(' · ') : ['', r.deliveryAddress || ''];
+  const {recipient:rec0,address:adr0}=PaperRules.destination(r,true);
   $('rto-' + id).innerHTML = `<div class="orig-form"><div class="row">
     <div class="fg"><label for="rto-rec-${esc(id)}">ผู้รับเอกสาร *</label><input id="rto-rec-${esc(id)}" type="text" maxlength="120" autocomplete="off" value="${esc(rec0)}"></div>
-    <div class="fg"><label for="rto-adr-${esc(id)}">ที่อยู่จัดส่ง *</label><input id="rto-adr-${esc(id)}" type="text" maxlength="500" autocomplete="off" value="${esc(adr0.join(' · '))}"></div></div>
+    <div class="fg"><label for="rto-adr-${esc(id)}">ที่อยู่จัดส่ง *</label><input id="rto-adr-${esc(id)}" type="text" maxlength="500" autocomplete="off" value="${esc(adr0)}"></div></div>
     <button class="btn btn-p btn-sm" type="button" onclick="sendRtOrig('${esc(id)}')">แจ้งฝ่ายบัญชีให้ส่งตัวจริง</button> <button class="btn btn-g btn-sm" type="button" onclick="$('rto-${esc(id)}').innerHTML=''">ยกเลิก</button>
     <div id="rto-msg-${esc(id)}"></div></div>`;
 }
@@ -2205,7 +2232,7 @@ async function markSent(id) {
   const v = IVS.find((x) => x.ivRequestId === id) || {};
   const trackingNo = $('trk-' + id).value.trim();
   if (!(await ask({ title: 'บันทึกว่าส่งเอกสารตัวจริงแล้ว?', ok: '✅ ส่งแล้ว', html: `<p><b>${esc(v.company)}</b>${v.peakIvNo ? ' · ' + esc(v.peakIvNo) : ''}<br>ส่งถึง ${esc(v.originalRecipient || '')} ${esc(v.originalAddress || '')}</p><p>เลขพัสดุ: <b>${esc(trackingNo || '(ไม่ระบุ)')}</b></p>` }))) return;
-  try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify({ ivRequestId: id, action: 'original_sent', trackingNo, seen: seenOf(v) }) }); await loadAll(); }); }
+  try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify({ ivRequestId: id, action: 'original_sent', confirmNo:v.peakIvNo, confirmAddress:v.originalRecipient+' · '+v.originalAddress, trackingNo, seen: seenOf(v) }) }); await loadAll(); }); }
   catch (e) { const el = $('pend-orig'); el.insertAdjacentHTML('afterbegin', `<div class="msg err">${esc(e.message)}</div>`); }
 }
 

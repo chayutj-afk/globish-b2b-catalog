@@ -328,10 +328,10 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
   <a class="track-link" href="/originals?track=1"><div><b>ติดตามการส่งตัวจริง</b><small>ใบแจ้งหนี้และใบเสร็จ · ดูสถานะ เลขพัสดุ และผลตรวจสอบ</small></div><strong>ดูคำขอจัดส่ง →</strong></a>
   <div class="filters">
     <div class="seg" id="mine-seg">
-      <button class="on" onclick="setMine('qt',this)">ใบเสนอราคา</button>
-      <button onclick="setMine('inv',this)">ใบแจ้งหนี้ <span id="mine-inv-n" class="badge" hidden></span></button>
-      <button onclick="setMine('rt',this)">ใบเสร็จ <span id="mine-rt-n" class="badge" hidden></span></button>
-      <button onclick="setMine('edit',this)">ขอแก้ไข <span id="mine-edit-n" class="badge" hidden></span></button>
+      <button class="on" onclick="chooseMine('qt',this)">ใบเสนอราคา</button>
+      <button onclick="chooseMine('inv',this)">ใบแจ้งหนี้ <span id="mine-inv-n" class="badge" hidden></span></button>
+      <button onclick="chooseMine('rt',this)">ใบเสร็จ <span id="mine-rt-n" class="badge" hidden></span></button>
+      <button onclick="chooseMine('edit',this)">ขอแก้ไข <span id="mine-edit-n" class="badge" hidden></span></button>
     </div>
     <button class="btn btn-g btn-sm" onclick="loadAll()">↻ รีเฟรช</button>
   </div>
@@ -471,10 +471,28 @@ function go(tab) {
   document.documentElement.setAttribute('data-tab', tab);
   if (DEEP && DEEP.tab !== tab) DEEP = null;
   const pendingTarget = tab === 'pend' && DEEP && PEND_ORDER.includes(DEEP.t);
-  history.replaceState(null, '', pendingTarget ? '#pend?t=' + DEEP.t : '#' + tab);
+  // Keep search terms out of URLs. Restore only this history entry for this user.
+  const previous = history.state?.mine;
+  const resume = tab === 'mine' && !DEEP && previous && ME && previous.owner === ME.email
+    && MINE_ORDER.includes(previous.tab) && location.hash === '#mine';
+  history.replaceState(resume ? history.state : null, '', pendingTarget ? '#pend?t=' + DEEP.t : '#' + tab);
   const T = { qt: 'ขอใบเสนอราคา (QT)', inv: 'ขอใบแจ้งหนี้ (INV)', rt: 'ขอใบเสร็จ / ใบกำกับภาษี', mine: 'คำขอของฉัน', pend: 'รออนุมัติ' };
   if ($('page-title')) $('page-title').textContent = T[tab]; document.title = T[tab] + ' · Globish Sales Desk';
-  if (tab === 'mine' || tab === 'pend') { AUTO_TAB = tab; loadAll(); }
+  if (tab === 'mine') {
+    if (resume) {
+      $('mq-q').value = previous.query;
+      $('mq-st').value = previous.status;
+      restoreOwner = (canDo('approve') || canDo('team_view')) ? previous.who : null;
+      setMine(previous.tab, document.querySelectorAll('#mine-seg button')[MINE_ORDER.indexOf(previous.tab)]);
+    } else {
+      restoreOwner = null;
+      $('mq-q').value = $('mq-st').value = $('mine-who').value = '';
+    }
+  }
+  if (tab === 'mine' || tab === 'pend') {
+    AUTO_TAB = (resume || (tab === 'mine' && DEEP)) ? null : tab;
+    loadAll();
+  }
 }
 // Came from a chat link: open the sub-tab it names and show the document it is about (once).
 let DEEP = null;
@@ -1296,13 +1314,33 @@ const st = (map, k) => { if (!k) return ''; const [t, c] = map[k] || [k, '']; re
 
 // One search box for the four lists of "my requests"; the status select belongs to the QT list only.
 let MINE_TAB = 'qt';
+const MINE_ORDER = ['qt','inv','rt','edit'];
+let restoreOwner = null;
+function rememberMine() {
+  if (!ME || location.hash !== '#mine') return;
+  const mine = {owner: ME.email, tab: MINE_TAB, query: $('mq-q').value,
+    status: $('mq-st').value, who: restoreOwner ?? $('mine-who').value};
+  if (Object.keys(mine).every(k => history.state?.mine?.[k] === mine[k])) return;
+  history.replaceState({mine}, '');
+}
+function chooseMine(w, btn) {
+  AUTO_TAB = DEEP = null;
+  setMine(w, btn);
+}
+for (const id of ['mq-q','mq-st','mine-who']) {
+  $(id).addEventListener(id === 'mq-q' ? 'input' : 'change', () => {
+    if (id === 'mine-who') restoreOwner = null;
+    AUTO_TAB = DEEP = null;
+    rememberMine();
+  });
+}
 const MINE_PH = { qt: 'ค้นหา บริษัท / เลข QT / Request ID / Opportunity', inv: 'ค้นหา บริษัท / เลข INV / เลข QT / PO / เลขภาษี', rt: 'ค้นหา ชื่อบนใบเสร็จ / เลขใบเสร็จ / เลข INV / ผู้เรียน', edit: 'ค้นหา บริษัท / เลขเอกสาร / รายละเอียดที่ขอแก้' };
 const MINE_N = { qt: '', inv: '', rt: '', edit: '' };
 const mineQ = () => ($('mq-q').value || '').trim().toLowerCase();
 const mineHit = (q, vals) => !q || vals.some((x) => String(x || '').toLowerCase().includes(q));
 const mineCount = () => { $('mq-n').textContent = MINE_N[MINE_TAB]; };
 const mineNone = (q, t) => (q ? `<div class="empty">ไม่พบรายการที่ตรงกับ "${esc(q)}"</div>` : `<div class="empty">${t}</div>`);
-function setMine(w, btn) { document.querySelectorAll('#mine-seg button').forEach((b) => b.classList.toggle('on', b === btn)); ['qt', 'inv', 'rt', 'edit'].forEach((k) => { $('mine-' + k).hidden = w !== k; }); MINE_TAB = w; $('mq-st').hidden = w !== 'qt'; $('mq-q').placeholder = MINE_PH[w]; mineCount(); if (w === 'edit' || w === 'rt') markSeen(w); }
+function setMine(w, btn) { document.querySelectorAll('#mine-seg button').forEach((b) => b.classList.toggle('on', b === btn)); ['qt', 'inv', 'rt', 'edit'].forEach((k) => { $('mine-' + k).hidden = w !== k; }); MINE_TAB = w; $('mq-st').hidden = w !== 'qt'; $('mq-q').placeholder = MINE_PH[w]; mineCount(); rememberMine(); if (w === 'edit' || w === 'rt') markSeen(w); }
 // Results from accounting the requester hasn't looked at yet: edit requests (done / rejected),
 // receipt requests (issued / rejected — includes receipts issued from a paid INV, which get a row too).
 const SEEN_KEY = 'gc_seen_edits_v1';
@@ -1343,7 +1381,7 @@ async function loadAll() {
     const [a, b, c, d] = await Promise.all([api('/api/requests'), api('/api/invoice-requests'), api('/api/invoice-requests?view=receipts'), api('/api/invoice-requests?view=edits')]);
     loadClasses();
     REQS = a.requests; PEAK_LIVE = !!a.peakLive; IVS = b.requests; RTS = c.requests; EDITS = d.requests; fillWho();
-    fillQTPicker(); renderMine(); renderPending(); updateSum(); autoTab(); applyDeep(); markHit();
+    fillQTPicker(); renderMine(); renderPending(); updateSum(); autoTab(); applyDeep(); rememberMine(); markHit();
   } catch (e) {
     $('mine-qt').innerHTML = $('mine-inv').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
@@ -1442,7 +1480,8 @@ function fillWho() {
   const sel = $('mine-who'); if (!sel) return;
   const op = canDo('approve') || canDo('team_view');
   $('mine-who-f').hidden = !op; if (!op) return;
-  const cur = sel.value, m = new Map();
+  const cur = restoreOwner ?? sel.value, m = new Map();
+  restoreOwner = null;
   for (const x of [...REQS, ...IVS, ...RTS, ...EDITS]) { const k = ownerKey(x); if (!m.has(k)) m.set(k, k === '__left' ? 'เซลลาออก' : k === '__none' ? 'ไม่มีเจ้าของ' : (x.salesName && x.salesName !== x.requestedBy ? x.salesName : x.requestedBy)); }
   const mine = ME ? ME.email.toLowerCase() : '';
   const opts = [...m.entries()].filter(([k]) => k !== mine).sort((a, b) => (a[0].startsWith('__') - b[0].startsWith('__')) || a[1].localeCompare(b[1]));

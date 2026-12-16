@@ -81,24 +81,20 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 </style>
 <style>
 .track-link{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
-.queue-head,.track-link{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--head)}
-.queue-head a,.track-link small{font-size:13px}
+.track-link{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--head)}
+#pend-seg > a,.track-link small{font-size:13px}
 .track-link{text-decoration:none}.track-link:hover{border-color:var(--primary)}.track-link strong{color:var(--primary)}.track-link small{display:block;color:var(--muted)}
 #pend-seg{container-type:inline-size;margin-bottom:14px}
-.queue-head{margin-bottom:10px}
-.queue-row{display:flex;gap:2px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:25px;padding:4px;width:fit-content;max-width:100%}
-.queue-row button{font:inherit;font-size:14px;color:var(--head);cursor:pointer;padding:8px 11px;border:0;background:transparent;border-radius:24px;min-height:40px}
-.queue-row span:not(:empty){display:inline-block;padding:1px 6px;background:var(--panel-2);color:var(--head);border-radius:14px;font-weight:500;font-size:13px}
-.queue-row button:hover{background:var(--primary-soft)}
-.queue-row button.on{background:#ff6900;color:#231900;font-weight:600}
-.queue-row .on span{background:white;color:#231900}
+.queue-row{max-width:100%;width:fit-content}
+.queue-row span:not(:empty){font-variant-numeric:tabular-nums}
+#pend-seg .filters{margin-bottom:8px}
 #pend-hold .pcard{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 18px;border-radius:13px}
 #pend-hold .pc-body{padding:0;flex:1 1 290px;min-width:0;overflow-wrap:anywhere}
 #pend-hold b,#pend-hold small{display:block}
 #pend-hold small{color:var(--muted)}
 #pend-hold .btn{color:#983900;background:#fff2e9;border:1px solid #ffbe90;padding:10px 14px;white-space:normal;text-align:center;max-width:100%}
 #pend-hold .btn:hover{background:#ffe1c9}
-@container (max-width:850px){.queue-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;border-radius:16px}.queue-row button{padding:8px 3px}}
+@container (max-width:880px){.queue-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;border-radius:16px}.queue-row button{padding:5px 3px}}
 @container (max-width:520px){.queue-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){#pend-hold .pcard{padding:16px}#pend-hold .btn{width:100%}}
 </style></head>
@@ -306,20 +302,20 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 <!-- ═══════════════ MINE ═══════════════ -->
 <section id="tab-pend" class="tab">
   <div id="pend-seg">
-    <div class="queue-head">
-      <a href="/originals?review=1">ตรวจเอกสารตกหล่น / ยังไม่ได้รับ ↗</a>
+    <div class="filters">
+      <div class="seg queue-row" role="group" aria-label="เลือกคิว">
+        <button type="button" class="on" onclick="choosePend('qt',this)">ใบเสนอราคา <span id="pend-qt-n"></span></button>
+        <button type="button" onclick="choosePend('inv',this)">ใบแจ้งหนี้ <span id="pend-inv-n"></span></button>
+        <button type="button" onclick="choosePend('rt',this)">ออกใบเสร็จ <span id="pend-rt-n"></span></button>
+        <button type="button" onclick="choosePend('orig',this)">รอส่ง INV <span id="pend-orig-n"></span></button>
+        <button type="button" onclick="choosePend('post',this)">รอส่ง RT <span id="pend-post-n"></span></button>
+        <button type="button" onclick="choosePend('hold',this)">รอที่อยู่ <span id="pend-hold-n"></span></button>
+        <button type="button" onclick="choosePend('edit',this)">ขอแก้ไข <span id="pend-edit-n"></span></button>
+        <button type="button" onclick="choosePend('hist',this)">ประวัติ <span id="pend-hist-n"></span></button>
+      </div>
       <button class="btn btn-g btn-sm" onclick="loadAll();if(!$('pend-hist').hidden)histLoad()">↻ รีเฟรช</button>
     </div>
-    <div class="queue-row" role="group" aria-label="เลือกคิว">
-      <button type="button" class="on" onclick="choosePend('qt',this)">ใบเสนอราคา <span id="pend-qt-n"></span></button>
-      <button type="button" onclick="choosePend('inv',this)">ใบแจ้งหนี้ <span id="pend-inv-n"></span></button>
-      <button type="button" onclick="choosePend('rt',this)">ออกใบเสร็จ <span id="pend-rt-n"></span></button>
-      <button type="button" onclick="choosePend('orig',this)">รอส่ง INV <span id="pend-orig-n"></span></button>
-      <button type="button" onclick="choosePend('post',this)">รอส่ง RT <span id="pend-post-n"></span></button>
-      <button type="button" onclick="choosePend('hold',this)">รอที่อยู่ <span id="pend-hold-n"></span></button>
-      <button type="button" onclick="choosePend('edit',this)">ขอแก้ไข <span id="pend-edit-n"></span></button>
-      <button type="button" onclick="choosePend('hist',this)">ประวัติ <span id="pend-hist-n"></span></button>
-    </div>
+    <a href="/originals?review=1">ตรวจเอกสารตกหล่น / ยังไม่ได้รับ ↗</a>
   </div>
   <p class="hint" hidden id="pend-hint-post">ตรวจผู้รับและที่อยู่ก่อนบันทึกส่งใบเสร็จ ใส่เลขพัสดุถ้ามี</p><div id="pend-post" hidden></div>
   <p class="hint" hidden id="pend-hint-hold">ยืนยันผู้รับและที่อยู่ให้ครบก่อนส่ง INV หรือใบเสร็จ</p><div id="pend-hold" hidden><div id="hold-iv"></div><div id="hold-rt"></div><div class="empty" id="hold-empty">ไม่มีเอกสารรอที่อยู่</div></div>

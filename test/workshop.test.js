@@ -14,7 +14,7 @@ const section = (html, name) => {
 };
 test('browser scripts parse and load shared pricing', () => {
   for (const html of [catalog, request]) {
-    assert.ok(html.includes('src="/quote-fees.js"'));
+    assert.ok(html.includes('src="/quote-fees.js?v=2"'));
     for (const [, code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(code);
   }
 });
@@ -31,10 +31,22 @@ for (const [mode, unit] of [['OS', 28000], ['OL', 20000]]) {
       const calc = vm.runInNewContext(section(catalog, 'getPkgFormat') + section(catalog, 'calc') + '; calc(); LAST_CALC', ctx);
       const expected = (unit + extra + (mode === 'OS' ? 1000 : 0)) * 2;
       assert.equal(calc.total, expected);
+      const region = { '0': 'Thai', nn: 'Non-Native', na: 'Native' }[intl];
+      const key = 'Workshop ' + (mode === 'OS' ? 'Onsite' : 'Online') + '-1-0-' + region + '/1-0-0-0-0-0-0-0-0-0-0-0-0-HERO-0-0';
+      assert.equal(calc.keyHS, key);
+      let copied;
+      vm.runInNewContext(section(catalog, 'copyHS') + '; copyHS()', {
+        document: { getElementById: () => ({ textContent: calc.keyHS }) },
+        navigator: { clipboard: { writeText: async text => { copied = text; } } }, toast() {},
+      });
+      assert.equal(copied, key);
       const cart = vm.runInNewContext(section(request, 'lineCalc') + '; lineCalc', ctx);
       const item = { ...calc, packageId, students: calc.n, classes: 2, discount: 3000 };
       assert.equal(cart(item).lt, expected - 3000);
-      const result = pricing.priceItem(item);
+      const result = pricing.priceItem({ ...item, keyHS: 'ignored' });
+      assert.ok(result.lines.every(line => line.keyHS === key && line.packageId === packageId));
+      assert.equal(pricing.findPackage(packageId).keyHS, key.replace('-' + region + '/', '-Thai/'));
+      if (intl === 'nn') assert.match(pricing.describeKeyHS(key), /Non-Native/);
       assert.equal(result.total, cart(item).lt);
       const q = peak.buildQuotation({ wantedQtDate: '2026-12-16' }, result.lines, () => 'TEST').body.PeakQuotations.quotations[0];
       assert.ok(q.products[0].description.includes(label));

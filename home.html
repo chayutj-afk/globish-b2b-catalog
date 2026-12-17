@@ -74,9 +74,9 @@ a.tile .dd{color:var(--muted);font-size:12.5px;line-height:1.6}
 
   <div class="stats" id="stats">
     <a class="stat" href="/request#mine" data-gate="request" hidden><div class="k">คำขอ QT ของฉันที่ยังไม่จบ</div><div class="v" id="s-mine">–</div></a>
-    <a class="stat" href="/request#mine" data-gate="request" hidden><div class="k">QT พร้อมส่งลูกค้า</div><div class="v" id="s-ready">–</div></a>
+    <a class="stat" href="/request#mine?t=ready" data-gate="request" hidden><div class="k">QT พร้อมส่งลูกค้า</div><div class="v" id="s-ready">–</div></a>
     <a class="stat" href="/request#pend" data-gate="approve" hidden><div class="k">รออนุมัติ (QT + INV)</div><div class="v hot" id="s-pend">–</div></a>
-    <a class="stat" href="/request#pend" data-gate="approve" hidden><div class="k">รอส่ง INV</div><div class="v" id="s-orig">–</div></a>
+    <a class="stat" href="/request#pend?t=orig" data-gate="approve" hidden><div class="k">รอส่ง INV</div><div class="v" id="s-orig">–</div></a>
   </div>
 
   <section class="cashd" id="cashd" hidden>
@@ -174,7 +174,8 @@ a.tile .dd{color:var(--muted);font-size:12.5px;line-height:1.6}
     }
     Promise.all([get('/api/requests'), get('/api/invoice-requests')]).then(function (res) {
       var reqs = (res[0] && res[0].requests) || [], ivs = (res[1] && res[1].requests) || [];
-      var mine = reqs.filter(function (q) { return q.requestedBy === u.email; });
+      var replaced = new Set(reqs.map(q => q.replaces).filter(Boolean));
+      var mine = reqs.filter(function (q) { return !replaced.has(q.requestId) && (q.requestedBy || '').toLowerCase() === u.email.toLowerCase(); });
       var done = ['rejected', 'cancelled', 'iv_issued'];
       document.getElementById('s-mine').textContent = mine.filter(function (q) { return done.indexOf(q.status) < 0; }).length;
       document.getElementById('s-ready').textContent = mine.filter(function (q) { return q.status === 'qt_approved'; }).length;

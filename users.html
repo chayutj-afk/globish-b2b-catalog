@@ -65,6 +65,14 @@ main{max-width:1680px}
 .unsaved{font-size:12px;color:var(--warn-ink)}
 .seg-map{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
 .seg-map label{font-size:12.5px;color:var(--muted)}.seg-map select{display:block;width:100%;margin-top:4px}
+@media(max-width:700px){
+.card.tbl:has(#rows) :is(table,tbody,tr,td){display:block;min-width:0;width:auto;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.card.tbl:has(#rows) thead{display:none}
+#rows tr{border-bottom:2px solid var(--line);padding:10px;scroll-margin-bottom:100px}
+#rows td{padding:5px;border:none}
+#rows td[data-label]::before{content:attr(data-label) '  ';color:var(--muted)}
+#rows .act button{scroll-margin-bottom:100px}
+}
 </style>
 </head>
 <body data-page="users" data-need="users">
@@ -120,11 +128,11 @@ function render() {
     const perf = sellerGroups().map((g) => (u.classItems || {})[g.code] ? itemName(g, u.classItems[g.code]) : '').filter(Boolean).join(' · ');
     return `<tr>
     <td class="who"><b>${esc(u.name)}</b><br><span class="small">${e}</span></td>
-    <td class="small">${esc(u.lastLogin) || '<span class="chip">ยังไม่เคยเข้าระบบ</span>'}</td>
-    <td>${u.fixedAdmin ? '<span class="pill">Admin (ผู้ดูแลหลัก)</span>' : u.role === 'pending' ? '<span class="chip warn">รอเปิดสิทธิ์ · ยังใช้ระบบไม่ได้</span>' : `<span class="pill ${u.role === 'admin' ? '' : 'soft'}">${esc(roleOf(u.role).label)}</span>`}</td>
-    <td>${all ? '<span class="small">ทั้งหมด</span>' : esc(TEAM[u.team] || u.team)}</td>
-    <td class="who">${all ? '<span class="small">ทุกสิทธิ์</span>' : extra.length ? extra.map((p) => `<span class="chip">${esc(PERMS[p] || p)}</span>`).join(' ') : '<span class="small">—</span>'}</td>
-    <td class="small">${esc(perf) || (needsPerf(u) ? '<span class="chip warn">ยังไม่ผูก Sales Performance</span>' : '—')}</td>
+    <td data-label="เข้าใช้ล่าสุด" class="small">${esc(u.lastLogin) || '<span class="chip">ยังไม่เคยเข้าระบบ</span>'}</td>
+    <td data-label="Role">${u.fixedAdmin ? '<span class="pill">Admin (ผู้ดูแลหลัก)</span>' : u.role === 'pending' ? '<span class="chip warn">รอเปิดสิทธิ์ · ยังใช้ระบบไม่ได้</span>' : `<span class="pill ${u.role === 'admin' ? '' : 'soft'}">${esc(roleOf(u.role).label)}</span>`}</td>
+    <td data-label="ทีม">${all ? '<span class="small">ทั้งหมด</span>' : esc(TEAM[u.team] || u.team)}</td>
+    <td data-label="สิทธิ์เพิ่ม" class="who">${all ? '<span class="small">ทุกสิทธิ์</span>' : extra.length ? extra.map((p) => `<span class="chip">${esc(PERMS[p] || p)}</span>`).join(' ') : '<span class="small">—</span>'}</td>
+    <td data-label="กลุ่ม" class="small">${esc(perf) || (needsPerf(u) ? '<span class="chip warn">ยังไม่ผูก Sales Performance</span>' : '—')}</td>
     <td class="act" id="m-${e}">${u.fixedAdmin ? '<span class="small">ล็อก</span>' : u.role === 'pending' ? `<button class="btn btn-p btn-sm" type="button" onclick="openUser('${e}')">✓ เปิดสิทธิ์</button>` : `<button class="btn btn-o btn-sm" type="button" onclick="openUser('${e}')">⚙ ตั้งค่า</button>`}</td></tr>`;
   }).join('') : '<tr><td colspan="7" class="small">ไม่พบผู้ใช้</td></tr>';
 }

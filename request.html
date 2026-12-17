@@ -301,7 +301,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 
 <!-- ═══════════════ MINE ═══════════════ -->
 <section id="tab-pend" class="tab">
-  <div id="pend-seg">
+  <div role="alert" id="draft-warning" class="err-line"></div><div id="pend-seg">
     <div class="filters">
       <div class="seg queue-row" role="group" aria-label="เลือกคิว">
         <button type="button" class="on" onclick="choosePend('qt',this)">ใบเสนอราคา <span id="pend-qt-n"></span></button>
@@ -1355,7 +1355,7 @@ for (const id of ['mq-q','mq-st','mine-who']) {
 const MINE_PH = { qt: 'ค้นหา บริษัท / เลข QT / Request ID / Opportunity', inv: 'ค้นหา บริษัท / เลข INV / เลข QT / PO / เลขภาษี', rt: 'ค้นหา ชื่อบนใบเสร็จ / เลขใบเสร็จ / เลข INV / ผู้เรียน', edit: 'ค้นหา บริษัท / เลขเอกสาร / รายละเอียดที่ขอแก้' };
 const MINE_N = { qt: '', inv: '', rt: '', edit: '' };
 const mineQ = () => ($('mq-q').value || '').trim().toLowerCase();
-const mineHit = (q, vals) => !q || vals.some((x) => String(x || '').toLowerCase().includes(q));
+const mineHit = (q, vals, numbers=[]) => PaperRules.matches(q,vals,numbers);
 const mineCount = () => { $('mq-n').textContent = MINE_N[MINE_TAB]; };
 const mineNone = (q, t) => (q ? `<div class="empty">ไม่พบรายการที่ตรงกับ "${esc(q)}"</div>` : `<div class="empty">${t}</div>`);
 function setMine(w, btn) { document.querySelectorAll('#mine-seg button').forEach((b) => b.classList.toggle('on', b === btn)); ['qt', 'inv', 'rt', 'edit'].forEach((k) => { $('mine-' + k).hidden = w !== k; }); MINE_TAB = w; $('mq-st').hidden = w !== 'qt'; $('mq-q').placeholder = MINE_PH[w]; mineCount(); rememberMine(); if (w === 'edit' || w === 'rt') markSeen(w); }
@@ -1369,7 +1369,7 @@ function newsItems() {
   EDITS.filter((e) => mine(e) && e.status !== 'new' && s[e.editId] !== e.status).forEach((e) => out.push({ k: e.editId, v: e.status, tab: 'edit',
     t: `${e.status === 'done' ? '✓ ฝ่ายบัญชีแก้' : '✕ ฝ่ายบัญชีไม่แก้ (ปฏิเสธคำขอแก้)'} ${esc(e.docType)} ${esc(e.docNo)}${e.newDocNo ? ' → ' + esc(e.newDocNo) : ''}${e.accountNote ? ' (' + esc(e.accountNote) + ')' : ''}` }));
   RTS.filter((r) => mine(r) && (r.status === 'issued' || r.status === 'rejected') && s['rt:' + r.rtRequestId] !== r.status).forEach((r) => out.push({ k: 'rt:' + r.rtRequestId, v: r.status, tab: 'rt', ref: 'row-' + r.rtRequestId,
-    t: r.status === 'issued' ? `✓ ออกใบเสร็จแล้ว ${docLink(r.peakRtNo, r.peakDocLink)} · ${esc(r.billName)}${r.sentStatus === 'waiting' ? (PaperRules.destination(r,true).ready?' · รอส่งตัวจริง':' · รอที่อยู่') : ''}` : `✕ ฝ่ายบัญชีตีกลับคำขอใบเสร็จ ${esc(r.rtRequestId)} · ${esc(r.billName)}${r.accountNote ? ' (' + esc(r.accountNote) + ')' : ''}` }));
+    t: r.status === 'issued' ? `✓ ออกใบเสร็จแล้ว ${docLink(r.peakRtNo, r.peakDocLink)} · ${esc(r.billName)}${r.sentStatus === 'waiting' ? (PaperRules.destination(r,true).ready?' · รอส่งตัวจริง':' · '+PaperRules.waitingLabel) : ''}` : `✕ ฝ่ายบัญชีตีกลับคำขอใบเสร็จ ${esc(r.rtRequestId)} · ${esc(r.billName)}${r.accountNote ? ' (' + esc(r.accountNote) + ')' : ''}` }));
   IVS.filter((v) => mine(v) && v.ar && v.ar.paidDate && s['pay:' + v.ivRequestId] !== v.ar.paidDate).forEach((v) => out.push({ k: 'pay:' + v.ivRequestId, v: v.ar.paidDate, tab: 'inv', ref: 'row-' + v.ivRequestId,
     t: `💰 ${v.payNotice && v.payNotice.source === 'sales' && v.payNotice.status === 'confirmed' ? 'บัญชียืนยันเงินเข้า' : 'ลูกค้าจ่ายแล้ว'} ${esc(v.peakIvNo)} · ${esc(v.company)} ${fmt(toNum(v.ar.paidAmount))} บาท (${esc(v.ar.paidDate)})` }));
   IVS.filter((v) => mine(v) && v.payNotice && v.payNotice.source === 'sales' && v.payNotice.status === 'rejected' && s['payr:' + v.payNotice.noticeId] !== 'r').forEach((v) => out.push({ k: 'payr:' + v.payNotice.noticeId, v: 'r', tab: 'inv', ref: 'row-' + v.ivRequestId,
@@ -1550,7 +1550,7 @@ function renderMine() {
   }).join('') : `<div class="empty">${allQ.length ? 'ไม่พบคำขอที่ตรงกับตัวกรอง' : 'ยังไม่มีคำขอใบเสนอราคา'}</div>`;
 
   const allI = IVS.filter(whoOk);
-  const shownI = allI.filter((v) => mineHit(qq, [v.company, v.peakIvNo, v.qtNo, v.ivRequestId, v.requestId, v.taxId, v.poNo, v.salesName]));
+  const shownI = allI.filter((v) => mineHit(qq, [v.company, v.peakIvNo, v.qtNo, v.ivRequestId, v.requestId, v.taxId, v.poNo, v.salesName], [v.peakIvNo,v.ivRequestId]));
   MINE_N.inv = qq ? `${shownI.length} จาก ${allI.length} รายการ` : ''; mineCount();
   $('mine-inv').innerHTML = shownI.length ? shownI.map((v) => {
     const canOrig = v.originalStatus !== 'sent';
@@ -1685,14 +1685,14 @@ function alertMsg(t, ok) { ask({ title: ok ? 'เรียบร้อย' : '�
 function renderMineMore() {
   const op = canDo('approve') || canDo('team_view');
   const qq = mineQ(), allR = RTS.filter(whoOk), allE = EDITS.filter(whoOk);
-  const shownR = allR.filter((r) => mineHit(qq, [r.billName, r.peakRtNo, r.rtRequestId, r.refDoc, r.whStudent, r.taxId, r.packages, r.salesName]));
+  const shownR = allR.filter((r) => mineHit(qq, [r.billName, r.peakRtNo, r.rtRequestId, r.refDoc, r.whStudent, r.taxId, r.packages, r.salesName], [r.peakRtNo,r.refDoc]));
   const shownE = allE.filter((e) => mineHit(qq, [e.company, e.docNo, e.editId, e.detail, e.salesName]));
   MINE_N.rt = qq ? `${shownR.length} จาก ${allR.length} รายการ` : ''; MINE_N.edit = qq ? `${shownE.length} จาก ${allE.length} รายการ` : ''; mineCount();
-  $('mine-rt').innerHTML = shownR.length ? shownR.map((r) => { const nx = forMe(nextRt(r), r); return `<div class="list-row" id="row-${esc(r.rtRequestId)}"><div class="list-head"><div>${r.peakRtNo ? `<span class="list-id">ใบเสร็จ ${r.status === 'issued' ? docLink(r.peakRtNo, r.peakDocLink) : r.status === 'rt_draft' ? `<span title="ใบเสร็จยังเป็น Draft ใน PEAK เปิดเอกสารได้เมื่อฝ่ายบัญชีอนุมัติแล้ว">${esc(r.peakRtNo)} <span class="small">(Draft)</span></span>` : `<span class="mono">${esc(r.peakRtNo)}</span>`}</span>` : '<span class="small">ยังไม่มีเลขใบเสร็จ</span>'} · ${esc(r.billName)}${ownerTag(r)}</div><div>${st(RT_ST, r.status)}${r.sentStatus === 'waiting' && r.status === 'issued' ? (PaperRules.destination(r,true).ready?' <span class="st blue">รอส่งตัวจริง</span>':' <span class="st blue">รอที่อยู่</span>') : r.sentStatus === 'sent' ? ' <span class="st green">ส่งแล้ว</span>' : ''}</div></div>
+  $('mine-rt').innerHTML = shownR.length ? shownR.map((r) => { const nx = forMe(nextRt(r), r); return `<div class="list-row" id="row-${esc(r.rtRequestId)}"><div class="list-head"><div>${r.peakRtNo ? `<span class="list-id">ใบเสร็จ ${r.status === 'issued' ? docLink(r.peakRtNo, r.peakDocLink) : r.status === 'rt_draft' ? `<span title="ใบเสร็จยังเป็น Draft ใน PEAK เปิดเอกสารได้เมื่อฝ่ายบัญชีอนุมัติแล้ว">${esc(r.peakRtNo)} <span class="small">(Draft)</span></span>` : `<span class="mono">${esc(r.peakRtNo)}</span>`}</span>` : '<span class="small">ยังไม่มีเลขใบเสร็จ</span>'} · ${esc(r.billName)}${ownerTag(r)}</div><div>${st(RT_ST, r.status)}${r.sentStatus === 'waiting' && r.status === 'issued' ? (PaperRules.destination(r,true).ready?' <span class="st blue">รอส่งตัวจริง</span>':' <span class="st blue">รอ Sales ยืนยันผู้รับและที่อยู่</span>') : r.sentStatus === 'sent' ? ' <span class="st green">ส่งแล้ว</span>' : ''}</div></div>
     <div class="next ${nx.you ? 'you' : 'wait'}"><b>${nx.you ? 'ถัดไป (คุณ):' : nx.who ? `ถัดไป (${esc(nx.who)}):` : 'ถัดไป:'}</b> ${nx.t}</div>
     <div class="list-sub">${fmt(toNum(r.price) - toNum(r.discount))} บาท · ${esc(r.packages)} ${esc(r.whStudent)}</div>
     ${r.status === 'rejected' && r.accountNote ? `<div class="pc-note err" style="margin-top:8px">เหตุผล: ${esc(r.accountNote)}</div>` : ''}
-    ${r.status === 'issued' && canDo('request') && r.sentStatus === 'sent' && (/ตัวจริง/.test(r.deliveryChannel) || r.trackingNo) ? `<a href="/originals#q=${encodeURIComponent(r.peakRtNo)}">ติดตามเอกสารตัวจริง</a>` : r.status === 'issued' && canDo('request') ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${r.sentStatus === 'waiting' ? `<span class="small">📮 รอฝ่ายบัญชีส่งตัวจริง · ${esc(r.deliveryAddress || r.address || '')}</span>` : ''}<button class="btn btn-g btn-sm" type="button" onclick="openRtOrig('${esc(r.rtRequestId)}')">${r.sentStatus === 'waiting' ? 'แก้ผู้รับ / ที่อยู่' : '📮 ลูกค้าขอใบเสร็จตัวจริง'}</button></div><div id="rto-${esc(r.rtRequestId)}"></div>` : ''}
+    ${r.status === 'issued' && canDo('request') && r.sentStatus === 'sent' && (/ตัวจริง/.test(r.deliveryChannel) || r.trackingNo) ? `<a href="/originals#q=${encodeURIComponent(r.peakRtNo)}">ติดตามเอกสารตัวจริง</a>` : r.status === 'issued' && canDo('request') ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${r.sentStatus === 'waiting' ? `<span class="small">${PaperRules.destination(r,true).ready ? '📮 รอฝ่ายบัญชีส่งตัวจริง · '+esc(r.deliveryAddress) : PaperRules.waitingLabel}</span>` : ''}<button class="btn btn-g btn-sm" type="button" onclick="openRtOrig('${esc(r.rtRequestId)}')">${r.sentStatus === 'waiting' ? 'แก้ผู้รับ / ที่อยู่' : '📮 ลูกค้าขอใบเสร็จตัวจริง'}</button></div><div id="rto-${esc(r.rtRequestId)}"></div>` : ''}
     <details class="more"><summary>รายละเอียด</summary><div class="list-sub">${esc(r.rtRequestId)} · ${esc(r.createdAt)} · ${esc(r.segment)}${op ? ' · ' + esc(r.salesName) : ''} · ส่งทาง ${esc(r.deliveryChannel)}${r.trackingNo ? ' · เลขพัสดุ ' + esc(r.trackingNo) : ''}${r.accountNote && r.status !== 'rejected' ? `<br><span class="small">ฝ่ายบัญชี: ${esc(r.accountNote)}</span>` : ''}</div></details>
 </div>`; }).join('') : mineNone(qq, 'ยังไม่มีคำขอใบเสร็จ');
   $('mine-edit').innerHTML = shownE.length ? shownE.map((e) => { const nx = forMe(nextEdit(e), e); return `<div class="list-row"><div class="list-head"><div><span class="list-id">ขอแก้ ${esc(e.docType)} ${esc(e.docNo)}</span> · ${esc(e.company)}${ownerTag(e)}</div>${st(ED_ST, e.status)}</div>
@@ -1877,7 +1877,7 @@ async function rtAction(id, action) {
   }
   const T = { rt_issued: ['ยืนยันว่าออกใบเสร็จแล้ว?', `เลข ${esc(body.peakRtNo || '')}`], rt_reject: ['ตีกลับคำขอใบเสร็จ?', esc(body.note || '')], rt_sent: ['บันทึกว่าส่งตัวจริงแล้ว?', body.trackingNo ? 'เลขพัสดุ ' + esc(body.trackingNo) : 'ไม่ระบุเลขพัสดุ'] }[action];
   if (!(await ask({ title: T[0], kind: action === 'rt_reject' ? 'danger' : '', html: `<p><b>${esc(r.billName)}</b></p>${action==='rt_sent'?`<p>เลข RT <b>${esc(r.peakRtNo)}</b><br>ผู้รับ ${esc(dest.recipient)}<br>ที่อยู่ ${esc(dest.address)}</p>`:''}<p>${T[1]}</p>` }))) return;
-  try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify(body) }); await loadAll(); }); }
+  try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify(body) }); if(action==='rt_sent') await sentSuccessfully('rtk-'+id); await loadAll(); }); }
   catch (e) { const el = $('rtm-' + id); if (el) el.innerHTML = `<span class="err-line">${esc(e.message)}</span>`; }
 }
 // What changed in PEAK: same number edited, or a new number issued (QT), plus the new pre-VAT total.
@@ -1959,8 +1959,10 @@ function setPend(w, btn) {
 }
 // ── Approval history (accounting). Data: /api/invoice-requests?view=history (SyncLog joined to the requests).
 let HIST = null, H_RES = '', H_OPEN = '', H_SHOW = 50;
+let historyVersion=0;
 async function histLoad() {
-  try { HIST = await api('/api/invoice-requests?view=history'); } catch (e) { $('h-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const version=++historyVersion;
+  try { const data=await api('/api/invoice-requests?view=history'); if(version!==historyVersion)return; HIST=data; } catch (e) { if(version!==historyVersion)return; $('h-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const who = [...new Set(HIST.entries.filter((e) => e.main).map((e) => e.by))].sort((a, b) => a.localeCompare(b, 'th'));
   const cur = $('h-who').value;
   $('h-who').innerHTML = '<option value="">ทุกคน</option>' + who.map((w) => `<option${w === cur ? ' selected' : ''}>${esc(w)}</option>`).join('');
@@ -2030,6 +2032,65 @@ function histDetail(e, t) {
     <div class="hact">${t.note ? '<button class="btn btn-o btn-sm" type="button" onclick="histCopy(this)">📋 คัดลอกหมายเหตุ</button>' : ''}${ok(t.link) ? `<a class="btn btn-o btn-sm" href="${esc(t.link)}" target="_blank" rel="noopener">เปิดเอกสารใน PEAK ↗</a>` : ''}${iv ? `<a class="btn btn-g btn-sm" href="/ar#q=${encodeURIComponent(iv)}">ดูในติดตามหนี้</a>` : ''}</div>
     ${t.amount && t.amountNote ? `<div class="small" style="margin-top:8px">ยอด ${fmt(t.amount)} (${esc(t.amountNote)})${t.qt ? ' · จาก ' + esc(t.qt) : ''}${t.ref ? ' · อ้างอิง ' + esc(t.ref) : ''}</div>` : ''}</div></div>`;
 }
+// Per-tab drafts, isolated by sandbox run, operator, kind and request id.
+const draftMemory = new Map();
+function draftKey() { return JSON.stringify(['dispatch',ME.email]); }
+function drafts() {
+  const key=draftKey();
+  if(!draftMemory.has(key)){
+    let entries=[];
+    try { entries=JSON.parse(sessionStorage.getItem(key)||'[]'); } catch {}
+    draftMemory.set(key,new Map(entries));
+  }
+  return draftMemory.get(key);
+}
+function saveTrackingDraft(id,value) {
+  const map=drafts();
+  if(value) map.set(id,value); else map.delete(id);
+  try { sessionStorage.setItem(draftKey(),JSON.stringify([...map])); }
+  catch { $('draft-warning').textContent='เก็บร่างได้เฉพาะก่อนรีโหลดหน้านี้'; }
+}
+function revealTracking(){
+  const input=document.activeElement;
+  if(!input?.matches('input[id^="rtk-"],input[id^="trk-"]')) return;
+  const bar=document.querySelector('.rail')?.getBoundingClientRect();
+  if(!bar || bar.width<innerWidth/2) return;
+  const viewport=window.visualViewport;
+  const bottom=Math.min(bar.top,viewport ? viewport.offsetTop+viewport.height : innerHeight)-12;
+  const action=input.closest('.pc-act').getBoundingClientRect();
+  if(action.bottom>bottom) window.scrollBy({top:action.bottom-bottom,behavior:'instant'});
+}
+window.visualViewport?.addEventListener('resize',revealTracking);
+function restoreTracking(){
+  const warnings=[], map=drafts();
+  const rows=new Map();
+  for(const r of RTS) rows.set('rtk-'+r.rtRequestId,[r.status,r.sentStatus,r.peakRtNo,r.deliveryAddress]);
+  for(const v of IVS) rows.set('trk-'+v.ivRequestId,[v.status,v.originalStatus,v.peakIvNo,v.originalRecipient,v.originalAddress]);
+  for(const [id,d] of map){
+    if(!$(id)||d.signature!==JSON.stringify(rows.get(id))) {
+      if(!d.stale) saveTrackingDraft(id,{...d,stale:true});
+    }
+    if(map.get(id).stale) warnings.push(d.no);
+  }
+  $('draft-warning').textContent=warnings.length?'สถานะหรือปลายทางเปลี่ยน '+warnings.join(', ')+' ไม่ใช้เลขพัสดุเดิม กรุณาตรวจสอบและกรอกใหม่':'';
+  for(const [id,row] of rows){
+    const input=$(id);
+    if(!input) continue;
+    const signature=JSON.stringify(row), d=map.get(id);
+    input.autocomplete='off';
+    input.value=d&&!d.stale?d.value:'';
+    input.onfocus=()=>requestAnimationFrame(revealTracking);
+    input.addEventListener('input',revealTracking);
+    input.oninput=()=>saveTrackingDraft(id,input.value?{signature,no:row[2],value:input.value}:null);
+  }
+}
+async function sentSuccessfully(inputId){
+  saveTrackingDraft(inputId,null);
+  ++historyVersion;
+  HIST=null;
+  $('h-list').textContent='กำลังโหลดประวัติล่าสุด…';
+  if(!$('pend-hist').hidden) await histLoad();
+}
 function renderPending() {
   const op = canDo('approve');
   $('nav-pend').hidden = !op;
@@ -2067,7 +2128,7 @@ function renderPending() {
         ? `<div class="pc-act"><input id="trk-${esc(v.ivRequestId)}" class="grow" type="text" maxlength="60" placeholder="เลขพัสดุ (ถ้ามี)"><button class="btn btn-p btn-sm" onclick="markSent('${esc(v.ivRequestId)}')">✅ ส่งตัวจริงแล้ว</button></div>`
         : `<div class="pc-act"><span class="small warn">รออนุมัติ INV ก่อน (แท็บ "ใบแจ้งหนี้") แล้วจึงบันทึกการส่งตัวจริงได้</span></div>`}
     </div>`).join('') : '<div class="empty">ไม่มีเอกสารตัวจริงที่ต้องส่ง</div>';
-  const extra = renderPendingMore();
+  const extra = renderPendingMore(); restoreTracking();
   $('pend-count').textContent = n + extra; $('pend-count').hidden = !(n + extra);
   const qN = waitQ.length + fixQ.length + draftQ.length + madeQ.length + editedQ.length;
   $('pend-qt-n').textContent = qN ? `${qN}` : '';
@@ -2314,7 +2375,7 @@ function openRtOrig(id) {
 async function sendRtOrig(id) {
   const r = RTS.find((x) => x.rtRequestId === id) || {};
   const body = { action: 'rt_original', rtRequestId: id, recipient: $('rto-rec-' + id).value.trim(), address: $('rto-adr-' + id).value.trim() };
-  if (!body.recipient || !body.address) return msg('rto-msg-' + id, 'err', 'ใส่ผู้รับและที่อยู่จัดส่ง');
+  if (!PaperRules.validReceipt(body.recipient,body.address)) return msg('rto-msg-' + id, 'err', 'กรอกชื่อผู้รับและที่อยู่จริงอย่างน้อย 8 ตัวอักษร พร้อมเลขที่หรือรหัสไปรษณีย์');
   if (!(await ask({ title: 'แจ้งฝ่ายบัญชีให้ส่งใบเสร็จตัวจริง?', ok: '📮 แจ้งส่งตัวจริง', html: `<p>ใบเสร็จ <b>${esc(r.peakRtNo || '')}</b><br>ส่งถึง: <b>${esc(body.recipient)}</b><br>${esc(body.address)}</p>` }))) return;
   try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify(body) }); await loadAll(); }); alertMsg('แจ้งฝ่ายบัญชีแล้ว รอส่งตัวจริง', true); }
   catch (e) { const el = $('rto-msg-' + id) || $('rto-' + id); el.innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
@@ -2333,7 +2394,7 @@ async function markSent(id) {
   const v = IVS.find((x) => x.ivRequestId === id) || {};
   const trackingNo = $('trk-' + id).value.trim();
   if (!(await ask({ title: 'บันทึกว่าส่งเอกสารตัวจริงแล้ว?', ok: '✅ ส่งแล้ว', html: `<p><b>${esc(v.company)}</b>${v.peakIvNo ? ' · ' + esc(v.peakIvNo) : ''}<br>ส่งถึง ${esc(v.originalRecipient || '')} ${esc(v.originalAddress || '')}</p><p>เลขพัสดุ: <b>${esc(trackingNo || '(ไม่ระบุ)')}</b></p>` }))) return;
-  try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify({ ivRequestId: id, action: 'original_sent', confirmNo:v.peakIvNo, confirmAddress:v.originalRecipient+' · '+v.originalAddress, trackingNo, seen: seenOf(v) }) }); await loadAll(); }); }
+  try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify({ ivRequestId: id, action: 'original_sent', confirmNo:v.peakIvNo, confirmAddress:v.originalRecipient+' · '+v.originalAddress, trackingNo, seen: seenOf(v) }) }); await sentSuccessfully('trk-'+id); await loadAll(); }); }
   catch (e) { const el = $('pend-orig'); el.insertAdjacentHTML('afterbegin', `<div class="msg err">${esc(e.message)}</div>`); }
 }
 

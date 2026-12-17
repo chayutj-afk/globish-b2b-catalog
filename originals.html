@@ -20,6 +20,7 @@ dialog{background:var(--panel);color:inherit;border:1px solid var(--line);border
 dialog::backdrop{background:#0008}dialog label{display:block;margin:12px 0}dialog textarea,dialog input{width:100%}
 #feedback{margin:12px 0;color:var(--head)}#error{color:#dc5124}
 dialog input[type=radio]{width:auto}button[hidden]{display:none}fieldset{border:1px solid var(--line);border-radius:10px}
+@media(max-width:800px){#results{padding-bottom:calc(100px + env(safe-area-inset-bottom))}}
 </style></head>
 <body data-page="paper">
 <div class="app"><nav class="rail" id="rail"></nav><div class="main">
@@ -47,7 +48,7 @@ dialog input[type=radio]{width:auto}button[hidden]{display:none}fieldset{border:
 <script>
 const el = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-const labels = {held:'รอที่อยู่',answered:'ตรวจสอบแล้ว',new:'ยังไม่ขอส่ง',waiting:'รอส่ง',sent:'ส่งแล้ว',review:'รอตรวจสอบ'};
+const labels = {held:PaperRules.waitingLabel,answered:'ตรวจสอบแล้ว',new:'ยังไม่ขอส่ง',waiting:'รอส่ง',sent:'ส่งแล้ว',review:'รอตรวจสอบ'};
 const actions = {paper_lookup:'ขอให้บัญชีตรวจ PEAK',paper_check:'ตรวจเลขใน PEAK',paper_answer:'แจ้งผลตรวจสอบ',send:'ขอส่งตัวจริง',edit:'แก้ผู้รับ / ที่อยู่',paper_follow:'ติดตามการส่ง',paper_missing:'แจ้งว่ายังไม่ได้รับ',paper_resolved:'บันทึกผลตรวจสอบ'};
 let loaded=false;
 let docs = [], approve = false, limit = 20, active, busy = false;
@@ -80,8 +81,7 @@ async function load(message='') {
 function render() {
   const q = el('search').value.toLowerCase().trim(), kind = el('kind').value, status = el('status').value;
   const token=PaperRules.key(q);
-  const matches=docs.filter(d=>!q || String(d.company||'').toLowerCase().includes(q) ||
-    (token && [d.no,d.ref].some(v=>PaperRules.key(v).includes(token))));
+  const matches=docs.filter(d=>PaperRules.matches(q,[d.company],[d.no,d.ref]));
   const found=matches.filter(d=>(!kind || kind===(d.rt?'rt':'iv')) &&
     (!status || (status==='track' && d.status!=='new') || status===(d.held?'held':d.review?'review':d.status)));
   el('resetFilters').hidden=!(kind||status);
@@ -96,9 +96,9 @@ function render() {
     card.innerHTML = '<div class="heading"><b>'+esc(titleOf(d))+'</b><span class="tag">'+labels[d.held?'held':d.review?'review':d.status]+'</span></div>'+
       '<p>'+esc(d.company)+(d.ref?' · อ้างอิง '+esc(d.ref):'')+'</p>'+
       (d.answer?'<p>ผลตรวจสอบ · '+esc(d.answer)+'</p>':'')+
-      (d.requested?'<p class="hint">'+(d.lookup?'แจ้งเมื่อ ':'ขอส่งเมื่อ ')+esc(d.requested)+(d.days!=null?' · รอ '+d.days+' วัน':'')+'</p>':'')+
+      (d.requested&&!d.held?'<p class="hint">'+(d.lookup?'แจ้งเมื่อ ':'ขอส่งเมื่อ ')+esc(d.requested)+(d.days!=null?' · รอ '+d.days+' วัน':'')+'</p>':'')+
       (d.status==='sent'?'<p>ส่งเมื่อ '+esc(d.sent || 'ไม่ระบุ')+' · เลขพัสดุ '+esc(d.tracking || 'ไม่ได้ระบุ')+'</p>':'')+
-      (d.status!=='new'?'<p class="hint">'+esc([d.recipient,d.address].filter(Boolean).join(' · '))+'</p>':'')+
+      (!d.held&&d.status!=='new'?'<p class="hint">'+esc([d.recipient,d.address].filter(Boolean).join(' · '))+'</p>':'')+
       (d.history.length?'<details><summary>ประวัติการจัดส่ง</summary>'+d.history.map(h=>'<p>'+esc([h.at,h.label,h.note].filter(Boolean).join(' · '))+'</p>').join('')+'</details>':'');
     const buttons = document.createElement('div'); buttons.className='buttons';
     const choices = d.held ? ['edit'] : d.lookup ? (approve && d.review ? ['paper_check','paper_answer'] : []) : d.review ? (approve?['paper_resolved']:[]) : d.status==='new'?['send']:d.status==='waiting'?['paper_follow','edit']:['paper_missing'];
@@ -109,6 +109,14 @@ function render() {
     if (approve && !d.held && d.status==='waiting') {
       const a=document.createElement('a'); a.href='/request#pend?t='+(d.rt?'rt':'orig')+'&q='+encodeURIComponent(d.no);
       a.textContent='ไปคิวบันทึกการส่ง'; buttons.append(a);
+      const details=card.querySelector('details');
+      details?.addEventListener('toggle',()=>{
+        if(!details.open) return;
+        const rail=document.querySelector('.rail')?.getBoundingClientRect();
+        const bottom=rail && rail.width>innerWidth/2 ? rail.top : innerHeight;
+        const link=a.getBoundingClientRect();
+        if(link.bottom>bottom-16) window.scrollBy({top:link.bottom-bottom+16,behavior:'instant'});
+      });
     }
     card.append(buttons); el('results').append(card);
   }
@@ -132,9 +140,9 @@ function openForm(d,key) {
     el('fields').innerHTML='<label>ผลตรวจสอบและขั้นตอนถัดไปสำหรับผู้แจ้ง<textarea id="note" required maxlength="300"></textarea></label>กรุณาไม่ใส่ข้อมูลส่วนบุคคล รายการตรวจสอบจะปิดเมื่อยืนยัน';
   } else if (key==='send'||key==='edit') {
     el('fields').innerHTML='<label>ผู้รับเอกสาร<input id="recipient" required maxlength="120"></label><label>ที่อยู่จัดส่ง<textarea id="address" rows="4" required maxlength="500"></textarea></label>';
-    const parts=String(d.address || '').split(' · ');
-    el('recipient').value=d.rt && parts.length>1 ? parts.shift() : d.recipient || '';
-    el('address').value=parts.join(' · ');
+    const dest=PaperRules.destination({deliveryAddress:d.address,originalAddress:d.address,originalRecipient:d.recipient},d.rt);
+    el('recipient').value=dest.recipient;
+    el('address').value=dest.address;
   } else if (key==='paper_resolved') {
     el('fields').innerHTML='<label>ผลตรวจสอบที่ฝ่ายขายจะเห็น<textarea id="note" required maxlength="300"></textarea></label>ระบบจะปิดการติดตามโดยไม่สร้างงานส่งซ้ำ';
   } else el('fields').textContent='แจ้งบัญชีให้ตรวจสอบรายการเดิม โดยไม่ออกเอกสารหรือสร้างงานส่งซ้ำ';
@@ -159,8 +167,8 @@ el('actionForm').onsubmit=async e=>{
     if (!PaperRules.destination({originalRecipient:body.recipient,originalAddress:body.address},false).ready) {
       el('error').textContent='กรอกชื่อผู้รับและที่อยู่จริงอย่างน้อย 8 ตัวอักษร พร้อมเลขที่หรือรหัสไปรษณีย์';return;
     }
-    if ( (d.rt && body.recipient.length+body.address.length>597)) {
-      el('error').textContent='กรอกผู้รับและที่อยู่ให้ครบ รวมกันไม่เกิน 597 ตัวอักษร';return;
+    if (d.rt && !PaperRules.validReceipt(body.recipient,body.address)) {
+      el('error').textContent='กรอกผู้รับและที่อยู่ให้ครบ รวมกันไม่เกิน 597 ตัวอักษร และไม่ใส่ · ในชื่อผู้รับ';return;
     }
   }
   busy=true; el('submit').disabled=el('cancel').disabled=true;

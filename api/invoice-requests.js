@@ -1669,15 +1669,16 @@ async function rtOriginal(req, res, user) {
   if (paperState === 'sent' || (b.paperState && b.paperState !== paperState)) throw bad('สถานะเปลี่ยนหรือส่งแล้ว เปิดหน้าขอส่งเอกสารตัวจริงเพื่อติดตาม',409);
   if (row.status !== 'issued') throw bad('ขอส่งตัวจริงได้หลังใบเสร็จออกแล้ว', 409);
   const recipient = text(b.recipient, 120), address = text(b.address, 500);
-  if (!recipient || !address) throw bad('ใส่ผู้รับและที่อยู่สำหรับส่งใบเสร็จตัวจริง');
+  if (!require('../paper-rules').validReceipt(recipient,address)) throw bad('ใส่ผู้รับและที่อยู่จริงสำหรับส่งใบเสร็จตัวจริง');
+  if (row.sentStatus === 'waiting' && row.deliveryAddress === `${recipient} · ${address}`) return res.status(200).json({ok:true});
   const at = hub.sheetDateTime(), again = row.sentStatus === 'waiting';
   const was = String(row.deliveryChannel || '');
   await hub.updateRow('ReceiptRequests', row._row, {
     deliveryAddress: `${recipient} · ${address}`.slice(0, 600), deliveryChannel: /ตัวจริง/.test(was) ? was : /อีเมล/.test(was) ? RT_CHANNEL.email_post : RT_CHANNEL.post,
     sentStatus: 'waiting', sentAt: '', trackingNo: '', updatedAt: at,
-    accountNote: [row.accountNote, `${user.name || user.email} ขอส่งตัวจริง${row.trackingNo ? ' อีกครั้ง (ครั้งก่อนเลขพัสดุ ' + row.trackingNo + ')' : ''} ${at}`].filter(Boolean).join(' · ').slice(-500),
+    accountNote: [row.accountNote, `${user.name || user.email} ${again?'แก้ไขผู้รับหรือที่อยู่':'ขอส่งตัวจริง'}${row.trackingNo ? ' อีกครั้ง (ครั้งก่อนเลขพัสดุ ' + row.trackingNo + ')' : ''} ${at}`].filter(Boolean).join(' · ').slice(-500),
   });
-  await Promise.all([hub.log('catalog', 'rt_original_requested', row.rtRequestId, `${user.email} · ${row.peakRtNo}`),
+  await Promise.all([hub.log('catalog', again ? 'rt_original_edited' : 'rt_original_requested', row.rtRequestId, `${user.email} · ${row.peakRtNo}`),
     again ? null : notify.chat(`📮 ขอใบเสร็จตัวจริง ${row.peakRtNo} · ${notify.co(row.billName)} · ${user.name || user.email} · ${notify.link('pend', undefined, { t: 'rt', q: row.peakRtNo })}`)]);
   res.status(200).json({ ok: true });
 }

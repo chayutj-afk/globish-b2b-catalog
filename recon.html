@@ -61,6 +61,21 @@ details.how{font-size:12.5px;color:var(--muted);margin-top:8px}details.how summa
 .rcs td.bad{color:var(--bad-ink)}.rcs td.good{color:var(--ok-ink)}
 .rcx{margin:12px 0 0;padding:0;list-style:none;font-size:13px;line-height:1.9}.rcx li{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--line)}.rcx li b{font-variant-numeric:tabular-nums;color:var(--head);font-weight:500;white-space:nowrap}
 .rcx a{color:var(--primary);text-decoration:none}.rcx a:hover{text-decoration:underline}
+.manage{display:none}
+@media(max-width:700px){
+ #ck-body table:has(tr[data-no]),#ck-body table:has(tr[data-no]) tbody{display:block;width:100%;min-width:0}
+ #ck-body table:has(tr[data-no]) tr:has(th){display:none}
+ #ck-body tr[data-no]{display:flex;flex-direction:column;border-bottom:2px solid var(--line);padding:10px 0;scroll-margin-bottom:100px}
+ #ck-body tr[data-no] td{display:block;white-space:normal;overflow-wrap:anywhere;min-width:0;text-align:left;padding:5px}
+ #ck-body tr[data-no] td[data-label]::before{content:attr(data-label) '  ';color:var(--muted)}
+ #ck-body tr[data-no] td:first-child{display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:600}
+ #ck-body tr[data-no] td.ac{order:-1}
+ #ck-body tr[data-no] td:first-child{order:-2}
+ #ck-body tr[data-no]:not(.expanded) td.ac{display:none}
+ .manage{display:inline-block;flex:none}
+ #ck-body .act{justify-content:flex-start}
+ #ck-body button,#ck-body input{max-width:100%;scroll-margin-bottom:100px}
+}
 </style>
 </head>
 <body data-page="recon">
@@ -202,6 +217,20 @@ function renderChecks() {
     <div class="wrap"><table class="sum"><tr><th>INV</th><th style="text-align:left">ลูกค้า</th><th>วันที่ออก</th><th style="text-align:left">ผู้ตรวจ · เวลา · หมายเหตุ</th><th></th></tr>
     ${c.reviewed.slice(0, 100).map((r) => `<tr data-no="${esc(r.ivNo)}"><td class="mono">${esc(r.ivNo)}</td><td style="text-align:left;white-space:normal">${esc(r.company)}</td><td>${esc(r.date)}</td><td style="text-align:left;white-space:normal">${esc(r.note)}</td><td class="ac"><div class="act"><button type="button" data-act="undismiss">นำกลับมาตรวจ</button></div></td></tr>`).join('')}</table></div></details>`);
   $('ck-body').insertAdjacentHTML('beforeend', extra.join(''));
+  for (const row of $('ck-body').querySelectorAll('tr[data-no]')) {
+    const headers=row.closest('table').rows[0].cells;
+    for (const cell of Array.from(row.cells).slice(1,-1)) cell.dataset.label=headers[cell.cellIndex].textContent;
+    if (!row.querySelector('.ac button')) continue;
+    const btn=document.createElement('button');
+    btn.type='button';btn.className='btn btn-o btn-sm manage';btn.textContent='จัดการ';
+    btn.setAttribute('aria-expanded','false');
+    btn.onclick=()=>{
+      const open=row.classList.toggle('expanded');
+      btn.textContent=open?'ปิด':'จัดการ';btn.setAttribute('aria-expanded',String(open));
+      if(open) row.scrollIntoView({block:'center'});
+    };
+    row.cells[0].append(btn);
+  }
 }
 const BOOK_ST = { Paid: 'รับเงินแล้ว', Outstanding: 'ค้างรับ', Overdue: 'เกินกำหนด', Closed: 'ยกเลิก' };
 // What accounting can do about one line of the check. Anything that writes asks once more in the row itself.
@@ -218,7 +247,7 @@ function acts(k, r) {
 }
 // act → what it sends, and what it asks for first (ask: placeholder of the one input; need: the input is required).
 const ACTS = {
-  import: { send: (no) => ({ kind: 'import_book', ivNo: no }), done: 'นำเข้าหน้าตามหนี้แล้ว' },
+  import: { ask: 'ยืนยันนำเข้า', go:'นำเข้าหน้าตามหนี้', send: (no) => ({ kind: 'import_book', ivNo: no }), done: 'นำเข้าหน้าตามหนี้แล้ว' },
   pull: { refresh: true, done: 'อัปเดตจาก PEAK แล้ว' },
   noqt: { send: (no) => ({ kind: 'link_qt', ivNo: no, qtNo: 'NONE' }), done: 'บันทึกว่าไม่มี QT แล้ว' },
   undismiss: { send: (no) => ({ kind: 'undismiss', ivNo: no }), done: 'นำกลับมาในรายการตรวจแล้ว' },
@@ -255,8 +284,9 @@ document.addEventListener('click', (ev) => {
   if (act === 'go') { const A2 = ACTS[cell.dataset.act], v = (cell.querySelector('input') || {}).value || ''; if (A2.need && !v.trim()) { cell.querySelector('input').focus(); return; } runAct(cell.dataset.act, no, v.trim(), cell); return; }
   if (!A.ask) { runAct(act, no, '', cell); return; }
   cell.dataset.was = cell.innerHTML; cell.dataset.act = act;
-  cell.innerHTML = `<div class="act"><input type="text" maxlength="300" placeholder="${esc(A.ask)}" aria-label="${esc(A.ask)}"><button type="button" data-act="go" class="${act === 'void' ? 'dg' : 'go'}">${esc(A.go)}</button><button type="button" data-act="back">ยกเลิก</button>${A.warn ? `<span class="w">${esc(A.warn)}</span>` : ''}</div>`;
-  cell.querySelector('input').focus();
+  cell.innerHTML = `<div class="act"><b>INV ${esc(no)}</b>${act==='import'?'':`<input type="text" maxlength="300" placeholder="${esc(A.ask)}" aria-label="${esc(A.ask)}">`}<button type="button" data-act="go" class="${act === 'void' ? 'dg' : 'go'}">${esc(A.go)}</button><button type="button" data-act="back">ยกเลิก</button>${A.warn ? `<span class="w">${esc(A.warn)}</span>` : ''}</div>`;
+  (cell.querySelector('input') || cell.querySelector('[data-act="back"]')).focus();
+  cell.scrollIntoView({block:'center'});
 });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('.act input')) { ev.preventDefault(); ev.target.closest('td').querySelector('button[data-act="go"]').click(); } });
 function renderUp() {

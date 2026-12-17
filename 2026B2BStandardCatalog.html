@@ -1168,7 +1168,13 @@ function selectPCCoach(coachType) {
   renderResult(null);
 }
 
+function attendees(pkg) {
+  if (pkg.minN && pkg.maxN) return pkg.minN + '–' + pkg.maxN + ' คน';
+  if (pkg.maxN) return 'ไม่เกิน ' + pkg.maxN + ' คน';
+  return pkg.minN ? 'อย่างน้อย ' + pkg.minN + ' คน' : 'ไม่ระบุ';
+}
 function selectPkg(id) {
+  const previous = PKGS.find(p => p.id === ST.pkgId);
   ST.pkgId = id;
   const pkg = PKGS.find(p => p.id === id);
   const info = document.getElementById('pkg-info');
@@ -1193,16 +1199,14 @@ function selectPkg(id) {
     if (classRow) classRow.style.display = isPerClass ? 'block' : 'none';
     if (isPerClass) {
       if (cardQtyLabel) cardQtyLabel.textContent = '3 · จำนวนคลาสที่ซื้อ';
-      document.getElementById('class-input').value = 1;
+      if (previous?.hero !== 'Workshop' || pkg.hero !== 'Workshop') document.getElementById('class-input').value = 1;
       const hasFixed = pkg.minN || pkg.maxN;
       if (hasFixed) {
         // Hide qty counter — price is flat, min/max are fixed constraints
         if (qtyGroup) qtyGroup.style.display = 'none';
         if (qtyStatic) {
-          const minTxt = pkg.minN ? pkg.minN : '—';
-          const maxTxt = pkg.maxN ? pkg.maxN : '—';
           qtyStatic.style.display = '';
-          qtyStatic.innerHTML = `<div class="per-class-note" style="margin-top:0">👥 ผู้เข้าร่วม / class: <strong>${minTxt} – ${maxTxt}</strong> คน (คงที่)</div>`;
+          qtyStatic.innerHTML = `<div class="per-class-note" style="margin-top:0">👥 ผู้เข้าร่วมต่อคลาส <strong>${attendees(pkg)}</strong></div>`;
         }
       } else {
         if (qtyGroup) qtyGroup.style.display = '';
@@ -1333,7 +1337,7 @@ function renderResult(d) {
   const total = base + surcharge;
   const isPerClass = pkg.unit === 'per class';
   const totalQtyLabel = isPerClass
-    ? `${numClasses} class${numClasses > 1 ? 'es' : ''}`
+    ? `${numClasses} คลาส`
     : `${n} คน`;
   area.innerHTML = `
     <div class="result">
@@ -1341,7 +1345,7 @@ function renderResult(d) {
       <div class="res-lbl">ราคา${isPerClass ? '/class' : '/คน'}</div>
       <div class="res-price">${fmt(pkg.hero === 'Workshop' ? total / numClasses : pp)}</div>
       <div class="res-unit">${isPerClass
-        ? `ต่อ class · ผู้เข้าร่วม ${n}+ คน/class`
+        ? `ผู้เข้าร่วมต่อคลาส ${attendees(pkg)}`
         : `สำหรับผู้เรียน ${n}+ คน`}</div>
       <hr class="res-hr">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
@@ -2292,7 +2296,7 @@ async function addToRequest() {
   const money = (v) => '฿' + Math.round(Number(v) || 0).toLocaleString('th-TH');
   const info = `<table style="width:100%;font-size:13px;border-collapse:collapse">
     <tr><td style="padding:4px 0;color:var(--muted)">แพ็กเกจ</td><td><b>${escH(pkg.id)} · ${escH(LAST_CALC.coach || '')}</b></td></tr>
-    <tr><td style="padding:4px 0;color:var(--muted)">ผู้เรียน</td><td>${escH(LAST_CALC.n)} คน${LAST_CALC.numClasses ? ' · ' + escH(LAST_CALC.numClasses) + ' คลาส' : ''}</td></tr>
+    <tr><td style="padding:4px 0;color:var(--muted)">${pkg.unit === 'per class' ? `จำนวนที่ซื้อ</td><td>${escH(LAST_CALC.numClasses)} คลาส<br>ผู้เข้าร่วมต่อคลาส ${escH(attendees(pkg))}` : `ผู้เรียน</td><td>${escH(LAST_CALC.n)} คน`}</td></tr>
     <tr><td style="padding:4px 0;color:var(--muted)">ราคาฐานต่อหน่วย</td><td>${money(LAST_CALC.unitPrice)}</td></tr>
     <tr><td style="padding:4px 0;color:var(--muted)">รวมค่าเพิ่มแล้ว</td><td><b>${money(LAST_CALC.total)}</b></td></tr></table>`;
   const has = CART.length;

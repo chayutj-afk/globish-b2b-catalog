@@ -78,6 +78,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 .hmore{text-align:center;margin:14px 0}
 @media(max-width:760px){.hrow{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;padding:12px 14px}.hrow .t{grid-column:1}.hrow .st{grid-column:2}.hrow .cv{grid-column:3;grid-row:1}.hrow .ti{grid-column:1/-1}.hrow .ti b,.hrow .ti small{white-space:normal}.hrow .am{grid-column:1/3;text-align:left}.hrow .am:empty{display:none}.hrow .who{grid-column:1/-1}.hrow .who small{display:inline;margin-left:4px}.hdet{grid-template-columns:1fr;padding:14px}.hbar .sel{flex:1 1 140px}}
 .pcard.hit{outline:2px solid var(--primary);outline-offset:2px;transition:outline-color .3s}
+#modal{overflow-wrap:anywhere}#modal .mf{flex-wrap:wrap}
 </style>
 <style>
 .track-link{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
@@ -97,6 +98,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 @container (max-width:880px){.queue-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;border-radius:16px}.queue-row button{padding:5px 3px}}
 @container (max-width:520px){.queue-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){#pend-hold .pcard{padding:16px}#pend-hold .btn{width:100%}}
+#modal{overflow-wrap:anywhere}#modal .mf{flex-wrap:wrap}
 </style></head>
 <body data-page="request">
 <div class="ov" id="ov-modal" hidden><div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title"><h3 id="m-title"></h3><div class="mb" id="m-body"></div><div class="mf"><button class="btn btn-g" id="m-cancel">ยกเลิก</button><button class="btn btn-p" id="m-ok">ยืนยัน</button></div></div></div>
@@ -356,7 +358,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
   <div class="filters" id="mine-qt-f">
     <input type="search" id="mq-q" class="grow" aria-label="ค้นหาคำขอ" placeholder="ค้นหา บริษัท / เลข QT / Request ID / Opportunity" oninput="renderMine();renderMineMore()" style="flex:1;min-width:220px">
     <select id="mq-st" class="sel" onchange="renderMine()" style="width:auto;min-width:230px">
-      <option value="">ทุกคำขอ</option>
+      <option value="">ทุกคำขอ</option><option value="ready">QT พร้อมส่งลูกค้า</option>
       <option value="left">ยังขอ INV ได้ (มียอดคงเหลือ)</option>
       <option value="full">ขอ INV ครบยอดแล้ว</option>
       <option value="wait">ยังไม่มี QT / รออนุมัติ</option>
@@ -545,7 +547,8 @@ function applyDeep() {
   }
   const t = { orig: 'inv' }[d.t] || (['qt', 'inv', 'rt', 'edit'].includes(d.t) ? d.t : 'qt');
   setMine(t, document.querySelectorAll('#mine-seg button')[['qt', 'inv', 'rt', 'edit'].indexOf(t)]);
-  if (t === 'qt') $('mq-st').value = '';
+  if (t === 'qt') $('mq-st').value = d.t === 'ready' ? 'ready' : '';
+  if (d.t === 'ready' && (canDo('approve') || canDo('team_view'))) $('mine-who').value = ME.email.toLowerCase();
   $('mq-q').value = d.q; renderMine(); renderMineMore();
 }
 // Opening รออนุมัติ / คำขอของฉัน: jump to the sub-tab that has something waiting (once per visit).
@@ -1520,6 +1523,7 @@ function renderMine() {
   const shownQ = allQ.filter((q) => {
     if (!whoOk(q)) return false;
     if (qq && ![q.company, q.peakQtNo, q.requestId, q.opportunityId, q.taxId, q.salesName].some((x) => String(x || '').toLowerCase().includes(qq))) return false;
+    if (qs === 'ready') return q.status === 'qt_approved';
     if (qs === 'left') return QT_LIVE.includes(q.status) && qtLeft(q) > 0.01;
     if (qs === 'full') return QT_LIVE.includes(q.status) && qtLeft(q) <= 0.01;
     if (qs === 'wait') return !QT_LIVE.includes(q.status) && q.status !== 'rejected';
@@ -1876,7 +1880,7 @@ async function rtAction(id, action) {
     Object.assign(body,{trackingNo:g('rtk'),confirmNo:r.peakRtNo,confirmAddress:r.deliveryAddress});
   }
   const T = { rt_issued: ['ยืนยันว่าออกใบเสร็จแล้ว?', `เลข ${esc(body.peakRtNo || '')}`], rt_reject: ['ตีกลับคำขอใบเสร็จ?', esc(body.note || '')], rt_sent: ['บันทึกว่าส่งตัวจริงแล้ว?', body.trackingNo ? 'เลขพัสดุ ' + esc(body.trackingNo) : 'ไม่ระบุเลขพัสดุ'] }[action];
-  if (!(await ask({ title: T[0], kind: action === 'rt_reject' ? 'danger' : '', html: `<p><b>${esc(r.billName)}</b></p>${action==='rt_sent'?`<p>เลข RT <b>${esc(r.peakRtNo)}</b><br>ผู้รับ ${esc(dest.recipient)}<br>ที่อยู่ ${esc(dest.address)}</p>`:''}<p>${T[1]}</p>` }))) return;
+  if (!(await ask({ title: T[0], ok: action === 'rt_reject' ? 'ตีกลับใบเสร็จ' : 'ยืนยัน', kind: action === 'rt_reject' ? 'danger' : '', html: `<p><b>${esc(r.billName)}</b></p>${action==='rt_reject'?`<p>เลขคำขอ RT <b>${esc(id)}</b><br>ยอดสุทธิ ${fmt(toNum(r.price)-toNum(r.discount))} บาท</p>เหตุผล `:''}${action==='rt_sent'?`<p>เลข RT <b>${esc(r.peakRtNo)}</b><br>ผู้รับ ${esc(dest.recipient)}<br>ที่อยู่ ${esc(dest.address)}</p>`:''}<p>${T[1]}</p>` }))) return;
   try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify(body) }); if(action==='rt_sent') await sentSuccessfully('rtk-'+id); await loadAll(); }); }
   catch (e) { const el = $('rtm-' + id); if (el) el.innerHTML = `<span class="err-line">${esc(e.message)}</span>`; }
 }
@@ -2346,7 +2350,7 @@ async function ivAction(id, action) {
   if (action === 'reject') { body.note = $('ivr-' + id).value.trim(); if (!body.note) { $('ivm-' + id).innerHTML = '<span class="err-line">ใส่เหตุผลก่อน</span>'; return; } }
   const ok = await ask(action === 'issued'
     ? { title: 'ยืนยันว่าออก INV แล้ว?', ok: '✓ อนุมัติ', html: `<p><b>${esc(v.company)}</b> · ${fmt(toNum(v.amountPreVat))}</p><p>เลข INV: <b class="mono">${esc(body.peakIvNo)}</b>${body.auto ? '<br><span class="small">ระบบจะอ่านวันที่ออกและลิงก์จาก PEAK และตรวจว่ายอดตรงกับคำขอนี้</span>' : ` · วันที่ ${esc(body.issueDate)}<br><span class="small">ลิงก์: ${esc(body.peakDocLink)}</span>`}</p><p class="small">Sales จะเห็นเลข INV และเปิดเอกสารได้ทันที · INV นี้จะเข้าหน้าติดตามหนี้ (AR) อัตโนมัติ</p>` }
-    : { title: 'ตีกลับคำขอ INV นี้?', ok: 'ตีกลับ', kind: 'danger', html: `<p><b>${esc(v.company)}</b> · ${fmt(toNum(v.amountPreVat))}</p><p>เหตุผล: ${esc(body.note)}</p>` });
+    : { title: 'ตีกลับคำขอ INV นี้?', ok: 'ตีกลับใบแจ้งหนี้', kind: 'danger', html: `<p><b>${esc(v.company)}</b></p><p>เลขคำขอ INV <b>${esc(id)}</b><br>ยอดก่อน VAT ${fmt(toNum(v.amountPreVat))} บาท</p><p>เหตุผล: ${esc(body.note)}</p>` });
   if (!ok) return;
   delete body.auto;
   try { await withLoading('กำลังบันทึก…', async () => { await api('/api/invoice-requests', { method: 'PATCH', body: JSON.stringify(body) }); await loadAll(); }); }

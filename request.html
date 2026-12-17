@@ -78,7 +78,6 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 .hmore{text-align:center;margin:14px 0}
 @media(max-width:760px){.hrow{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;padding:12px 14px}.hrow .t{grid-column:1}.hrow .st{grid-column:2}.hrow .cv{grid-column:3;grid-row:1}.hrow .ti{grid-column:1/-1}.hrow .ti b,.hrow .ti small{white-space:normal}.hrow .am{grid-column:1/3;text-align:left}.hrow .am:empty{display:none}.hrow .who{grid-column:1/-1}.hrow .who small{display:inline;margin-left:4px}.hdet{grid-template-columns:1fr;padding:14px}.hbar .sel{flex:1 1 140px}}
 .pcard.hit{outline:2px solid var(--primary);outline-offset:2px;transition:outline-color .3s}
-#modal{overflow-wrap:anywhere}#modal .mf{flex-wrap:wrap}
 </style>
 <style>
 .track-link{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
@@ -98,6 +97,17 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 @container (max-width:880px){.queue-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;border-radius:16px}.queue-row button{padding:5px 3px}}
 @container (max-width:520px){.queue-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){#pend-hold .pcard{padding:16px}#pend-hold .btn{width:100%}}
+@media(max-width:700px){
+ #q-items .items,#q-items tbody{display:block;min-width:0;width:100%}
+ #q-items thead{display:none}
+ #q-items tbody>tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border-bottom:1px solid var(--line);padding:12px 0}
+ #q-items tr>td{width:auto!important;min-width:0;white-space:normal;overflow-wrap:anywhere;border:0;padding:0}
+ #q-items tr>td:first-child{grid-column:1/-1}
+ #q-items tr>td[data-caption]::before{content:attr(data-caption);display:block;color:var(--muted);font-size:12px}
+ #q-items tr>td:last-child{grid-column:1/-1;grid-row:4;text-align:left}
+ #q-items tr>td:nth-child(5){grid-column:2;grid-row:3;font-size:16px}
+ #q-items .total{flex-wrap:wrap;gap:6px}
+}
 #modal{overflow-wrap:anywhere}#modal .mf{flex-wrap:wrap}
 </style></head>
 <body data-page="request">
@@ -920,10 +930,10 @@ function renderItems() {
     desc += `<textarea class="extra" rows="2" maxlength="500" placeholder="คำอธิบายเพิ่มเติม (ถ้ามี) เช่น เงื่อนไขพิเศษ ช่วงเวลาเรียน สิ่งที่ตกลงกับลูกค้า ระบบจะเรียบเรียงรวมกับคำอธิบายแพ็กเกจใน QT" data-i="${i}" data-f="extra" oninput="setVal(this)">${esc(it.extra || '')}</textarea>`;
     return `<tr>
       <td>${desc}<div id="lw-${i}"></div></td>
-      <td class="num" style="width:90px">${qtyCell}</td>
-      <td class="num" style="width:120px"><input class="r" type="number" min="0" ${inp(i, 'unitPrice', it.unitPrice)}><div class="small" id="lr-${i}"></div></td>
-      <td class="num" style="width:100px"><input class="r" type="text" placeholder="0 หรือ 10%" ${inp(i, 'discount', it.discount)}></td>
-      <td class="num" style="width:110px"><b id="lt-${i}">0</b></td>
+      <td data-caption="จำนวน" class="num" style="width:90px">${qtyCell}</td>
+      <td data-caption="ราคา/หน่วย ${basisOf($('q-segment').value)}" class="num" style="width:120px"><input class="r" type="number" min="0" ${inp(i, 'unitPrice', it.unitPrice)}><div class="small" id="lr-${i}"></div></td>
+      <td data-caption="ส่วนลด" class="num" style="width:100px"><input class="r" type="text" placeholder="0 หรือ 10%" ${inp(i, 'discount', it.discount)}></td>
+      <td data-caption="รวม" class="num" style="width:110px"><b id="lt-${i}">0</b></td>
       <td style="width:36px"><button class="del" onclick="delItem(${i})" aria-label="ลบ">✕</button></td></tr>`;
   }).join('');
   el.innerHTML = `<div style="overflow-x:auto"><table class="items"><thead><tr><th>รายการ</th><th class="num">จำนวน</th><th class="num">ราคา/หน่วย<br><span class="small">(${basisOf($('q-segment').value)})</span></th><th class="num">ส่วนลด</th><th class="num">รวม</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>

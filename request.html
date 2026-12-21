@@ -1709,8 +1709,9 @@ function renderMineMore() {
     ${r.status === 'issued' && canDo('request') && r.sentStatus === 'sent' && (/ตัวจริง/.test(r.deliveryChannel) || r.trackingNo) ? `<a href="/originals#q=${encodeURIComponent(r.peakRtNo)}">ติดตามเอกสารตัวจริง</a>` : r.status === 'issued' && canDo('request') ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${r.sentStatus === 'waiting' ? `<span class="small">${PaperRules.destination(r,true).ready ? '📮 รอฝ่ายบัญชีส่งตัวจริง · '+esc(r.deliveryAddress) : PaperRules.waitingLabel}</span>` : ''}<button class="btn btn-g btn-sm" type="button" onclick="openRtOrig('${esc(r.rtRequestId)}')">${r.sentStatus === 'waiting' ? 'แก้ผู้รับ / ที่อยู่' : '📮 ลูกค้าขอใบเสร็จตัวจริง'}</button></div><div id="rto-${esc(r.rtRequestId)}"></div>` : ''}
     <details class="more"><summary>รายละเอียด</summary><div class="list-sub">${esc(r.rtRequestId)} · ${esc(r.createdAt)} · ${esc(r.segment)}${op ? ' · ' + esc(r.salesName) : ''} · ส่งทาง ${esc(r.deliveryChannel)}${r.trackingNo ? ' · เลขพัสดุ ' + esc(r.trackingNo) : ''}${r.accountNote && r.status !== 'rejected' ? `<br><span class="small">ฝ่ายบัญชี: ${esc(r.accountNote)}</span>` : ''}</div></details>
 </div>`; }).join('') : mineNone(qq, 'ยังไม่มีคำขอใบเสร็จ');
-  $('mine-edit').innerHTML = shownE.length ? shownE.map((e) => { const nx = forMe(nextEdit(e), e); return `<div class="list-row"><div class="list-head"><div><span class="list-id">ขอแก้ ${esc(e.docType)} ${esc(e.docNo)}</span> · ${esc(e.company)}${ownerTag(e)}</div>${st(ED_ST, e.status)}</div>
+  $('mine-edit').innerHTML = shownE.length ? shownE.map((e) => { const target = editPaper(e), nx = forMe(nextEdit(e, target), e); return `<div class="list-row"><div class="list-head"><div><span class="list-id">ขอแก้ ${esc(e.docType)} ${esc(e.docNo)}</span> · ${esc(e.company)}${ownerTag(e)}</div>${st(ED_ST, e.status)}</div>
     <div class="next ${nx.you ? 'you' : 'wait'}"><b>${nx.you ? 'ถัดไป (คุณ):' : nx.who ? `ถัดไป (${esc(nx.who)}):` : 'ถัดไป:'}</b> ${nx.t}</div>
+    ${target ? `<a class="btn btn-o btn-sm" href="/originals#q=${encodeURIComponent(target)}" aria-label="ไปหน้าขอส่งตัวจริง ${esc(target)}">ไปหน้าขอส่งตัวจริง</a>` : ''}
     <div class="list-sub">ขอแก้: ${esc(e.detail).replace(/\n/g, '<br>')}</div>
     ${e.status === 'rejected' && e.accountNote ? `<div class="pc-note err" style="margin-top:8px">เหตุผล: ${esc(e.accountNote)}</div>` : ''}
     <details class="more"><summary>รายละเอียด</summary><div class="list-sub">${esc(e.editId)} · ${esc(e.createdAt)}${op ? ' · ' + esc(e.salesName) : ''}${e.accountNote && e.status !== 'rejected' ? `<br><span class="small">ฝ่ายบัญชี: ${esc(e.accountNote)}</span>` : ''}</div></details></div>`; }).join('') : mineNone(qq, 'ยังไม่มีคำขอแก้ไข');
@@ -1742,10 +1743,45 @@ function nextRt(r) {
   if (/Sales/i.test(r.deliveryChannel || '') || r.deliveryChannel === 'sales') return Y('กดเลขใบเสร็จเพื่อเปิดไฟล์ แล้วส่งให้ลูกค้า');
   return W('เสร็จแล้ว');
 }
-function nextEdit(e) {
+// Use the entire authorized history, even when the current tab has a filter.
+function editPaper(e) {
+  const approve = canDo('approve');
+  const allowed = row => approve || (canDo('request') && row.requestedBy && row.requestedBy.toLowerCase() === ME.email);
+  if (e.docType !== 'INV' || e.status !== 'done' || !allowed(e)) return '';
+  const num = value => String(value || '').trim().toUpperCase();
+  const key = PaperRules.key, seen = new Set(), refs = new Set();
+  let no = num(e.docNo);
+  while (/^IV[A-Z0-9-]{4,38}$/.test(no) && /[0-9]/.test(no) && !seen.has(key(no))) {
+    seen.add(key(no));
+    const targets = new Map();
+    for (const row of EDITS) {
+      if (row.docType !== 'INV' || key(row.docNo) !== key(no) || row.status === 'rejected') continue;
+      if (row.status !== 'done' || !allowed(row)) return '';
+      if (row.refId) refs.add(row.refId);
+      const to = num(row.newDocNo);
+      if (!to && (/^ยกเลิก .*แล้ว ขอ INV ใหม่/.test(row.accountNote || '') || row.newDocNo)) return '';
+      if (to && key(to) !== key(no)) targets.set(key(to),to);
+    }
+    if (targets.size > 1) return '';
+    if (targets.size) {
+      if (IVS.some(v => key(v.peakIvNo) === key(no) && v.status === 'iv_issued' && v.ar?.state !== 'Closed')) return '';
+      no = targets.values().next().value;
+      continue;
+    }
+    const hits = IVS.filter(v => key(v.peakIvNo) === key(no));
+    if (hits.length > 1 || hits.some(v => !allowed(v) || v.status !== 'iv_issued' || v.ar?.state === 'Closed')) return '';
+    if (IVS.some(v => refs.has(v.ivRequestId) && v.status !== 'iv_void' && key(v.peakIvNo) !== key(no))) return '';
+    return no;
+  }
+  return '';
+}
+function nextEdit(e, target) {
   const W = (t) => ({ t, you: false }), Y = (t) => ({ t, you: true });
   if (e.status === 'new') return W('ฝ่ายบัญชีแก้เอกสารใน PEAK');
   if (e.status === 'rejected') return Y('ดูเหตุผลจากฝ่ายบัญชี ถ้ายังต้องแก้ส่งคำขอใหม่');
+  if (e.docType === 'INV') return target
+    ? Y(`ตรวจสอบ ${esc(target)} ในหน้าขอส่งตัวจริง แล้วกรอกผู้รับและยืนยันหากต้องการจัดส่ง`)
+    : W('ตรวจสอบเลข INV ล่าสุดและสิทธิ์กับฝ่ายบัญชีก่อนขอส่งตัวจริง');
   return e.newDocNo && e.newDocNo !== e.docNo ? Y(`ใช้ ${esc(e.newDocNo)} แทน ${esc(e.docNo)} ส่งลูกค้าใบใหม่`) : Y(`แก้ในเลขเดิมแล้ว เปิด ${esc(e.docNo)} จากการ์ดแล้วส่งลูกค้าอีกครั้ง`);
 }
 function renderPendingMore() {

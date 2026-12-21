@@ -52,7 +52,8 @@ const labels = {held:PaperRules.waitingLabel,answered:'ตรวจสอบแ�
 const actions = {paper_lookup:'ขอให้บัญชีตรวจ PEAK',paper_check:'ตรวจเลขใน PEAK',paper_answer:'แจ้งผลตรวจสอบ',send:'ขอส่งตัวจริง',edit:'แก้ผู้รับ / ที่อยู่',paper_follow:'ติดตามการส่ง',paper_missing:'แจ้งว่ายังไม่ได้รับ',paper_resolved:'บันทึกผลตรวจสอบ'};
 let loaded=false;
 let docs = [], approve = false, limit = 20, active, busy = false;
-el('search').value = new URLSearchParams(location.hash.slice(1)).get('q') || '';
+const initialQuery = new URLSearchParams(location.hash.slice(1)).get('q') || '';
+el('search').value = initialQuery;
 if (new URLSearchParams(location.search).has('track')) {
   el('status').value='track';
   document.querySelector('main h2').textContent='ติดตามการส่งตัวจริง';
@@ -81,7 +82,9 @@ async function load(message='') {
 function render() {
   const q = el('search').value.toLowerCase().trim(), kind = el('kind').value, status = el('status').value;
   const token=PaperRules.key(q);
-  const matches=docs.filter(d=>PaperRules.matches(q,[d.company],[d.no,d.ref]));
+  // A linked INV must not match a receipt referencing it or a similarly named company.
+  const exactIv = /^IV[A-Z0-9-]{4,38}$/i.test(initialQuery) && q === initialQuery.toLowerCase();
+  const matches=docs.filter(d=>exactIv ? !d.rt && PaperRules.key(d.no)===token : PaperRules.matches(q,[d.company],[d.no,d.ref]));
   const found=matches.filter(d=>(!kind || kind===(d.rt?'rt':'iv')) &&
     (!status || (status==='track' && d.status!=='new') || status===(d.held?'held':d.review?'review':d.status)));
   el('resetFilters').hidden=!(kind||status);

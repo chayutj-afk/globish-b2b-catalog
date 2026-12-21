@@ -619,22 +619,30 @@ async function withLoading(text, fn, sub) {
   LOADING++; $('ld-text').textContent = text; $('ld-sub').textContent = sub || 'กรุณารอสักครู่ อย่าปิดหน้านี้'; $('ov-load').hidden = false;
   try { return await fn(); } finally { if (--LOADING <= 0) { LOADING = 0; $('ov-load').hidden = true; } }
 }
-const dupTable = (m, iv) => `<table>${m.map((x) => `<tr><td class="mono">${esc(x.id)}</td><td>${esc(x.createdAt)}</td><td>${esc(x.by || '')}</td><td>${iv ? fmt(toNum(x.amount)) + ' · ' + st(IV_ST, x.status) : st(QT_ST, x.status)}${x.qtNo || x.ivNo ? ' · ' + esc(x.qtNo || x.ivNo) : ''}</td></tr>`).join('')}</table>`;
+// kind: false = QT, true = INV, 'rt' = receipt (its own status words and the earlier request's name).
+const dupTable = (m, kind) => `<table>${m.map((x) => `<tr><td class="mono">${esc(x.id)}${kind === 'rt' ? `<br><b style="font-family:inherit">${esc(rtNameOf(x))}</b>` : ''}</td><td>${esc(x.createdAt)}</td><td>${esc(x.by || '')}</td><td>${kind === 'rt' ? fmt(toNum(x.amount)) + ' · ' + st(RT_ST, x.status) : kind ? fmt(toNum(x.amount)) + ' · ' + st(IV_ST, x.status) : st(QT_ST, x.status)}${x.qtNo || x.ivNo ? ' · ' + esc(x.qtNo || x.ivNo) : ''}</td></tr>`).join('')}</table>`;
+// The server's duplicate text names the customer just typed; the box names the earlier request instead (looked up in the receipts list).
+const rtNameOf = (x) => { const r = RTS.find((y) => (x.id && y.rtRequestId === x.id) || (x.rtNo && String(y.peakRtNo || '').toUpperCase() === String(x.rtNo).toUpperCase())); return (r && r.billName) || '—'; };
+async function rtDupLookup(list) { if (list.some((x) => rtNameOf(x) === '—')) { try { RTS = (await api('/api/invoice-requests?view=receipts')).requests || RTS; } catch {} } }
+const rtDupHead = (body, list, issued) => issued
+  ? `ใบเสร็จของเลข ${esc(body.taxId)} ยอด ${fmt(toNum(body.price) - toNum(body.discount))} ชำระวันเดียวกันออกไปแล้ว`
+  : `มีคำขอใบเสร็จของเลข ${esc(body.taxId)} ยอดหลังส่วนลดเดียวกันอยู่แล้ว ${list.length} ใบ`;
 // POST with a duplicate check: on 409 duplicate the server lists the earlier requests; ask, then resend with confirmDuplicate.
-async function postChecked(url, body, iv) {
+async function postChecked(url, body, kind) {
   const send = (b) => fetch(url, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
   let r = await send(body);
   if (r.status === 401) { location.href = '/signin.html?next=' + encodeURIComponent(location.pathname + location.hash); throw new Error('ต้องเข้าสู่ระบบใหม่'); }
   let d = await r.json().catch(() => null);
   if (r.status === 409 && d && d.duplicate) {
     $('ov-load').hidden = true;
+    if (kind === 'rt') await rtDupLookup([...(d.issued || []), ...(d.matches || [])]);
     // A receipt that is already out for the same customer, amount and payment date: name it.
     const again = d.issued && d.issued.length
       ? await ask({ kind: 'warn', title: '⚠️ ใบเสร็จนี้น่าจะออกไปแล้ว', ok: 'ยังต้องขอใบใหม่', cancel: 'ไม่ส่ง',
-        html: `<p>${esc(d.error)}:</p><table>${d.issued.map((x) => `<tr><td class="mono"><b>${esc(x.rtNo)}</b></td><td>${x.ivNo ? 'จาก ' + esc(x.ivNo) : ''}</td><td>ชำระ ${esc(x.paidDate)}</td><td>${fmt(toNum(x.amount))}</td></tr>`).join('')}</table>
+        html: `<p>${kind === 'rt' ? rtDupHead(body, d.issued, true) : esc(d.error)}:</p><table>${d.issued.map((x) => `<tr><td class="mono"><b>${esc(x.rtNo)}</b>${kind === 'rt' ? `<br><b style="font-family:inherit">${esc(rtNameOf(x))}</b>` : ''}</td><td>${x.ivNo ? 'จาก ' + esc(x.ivNo) : ''}</td><td>ชำระ ${esc(x.paidDate)}</td><td>${fmt(toNum(x.amount))}</td></tr>`).join('')}</table>
         <p style="margin-top:10px">ดูใบเสร็จได้ที่ <b>คำขอของฉัน › ใบเสร็จ</b> (หรือที่การ์ด INV) ไม่ต้องขอใหม่ กด <b>ไม่ส่ง</b><br>ถ้าเป็นเงินอีกก้อนที่ยอดและวันชำระตรงกันพอดี กด <b>ยังต้องขอใบใหม่</b> แล้วระบุในหมายเหตุว่าเป็นของ INV ใบไหน</p>` })
       : await ask({ kind: 'warn', title: '⚠️ เหมือนเคยส่งคำขอนี้ไปแล้ว', ok: 'ส่งซ้ำอีกใบ', cancel: 'ไม่ส่ง',
-        html: `<p>${esc(d.error)}:</p>${dupTable(d.matches || [], iv)}<p style="margin-top:10px">ถ้ากดซ้ำโดยไม่ตั้งใจ กด <b>ไม่ส่ง</b> ถ้าตั้งใจขอเพิ่ม (เช่น งวดใหม่ยอดเท่าเดิม) กด <b>ส่งซ้ำอีกใบ</b></p>` });
+        html: `<p>${kind === 'rt' ? rtDupHead(body, d.matches || []) : esc(d.error)}:</p>${dupTable(d.matches || [], kind)}<p style="margin-top:10px">ถ้ากดซ้ำโดยไม่ตั้งใจ กด <b>ไม่ส่ง</b> ถ้าตั้งใจขอเพิ่ม (เช่น งวดใหม่ยอดเท่าเดิม) กด <b>ส่งซ้ำอีกใบ</b></p>` });
     if (!again) return null;
     $('ov-load').hidden = LOADING <= 0;
     r = await send({ ...body, confirmDuplicate: true }); d = await r.json().catch(() => null);
@@ -1493,7 +1501,7 @@ function nextStep(q, ivs, replaced) {
     case 'approved': case 'qt_creating': return W('ระบบสร้าง QT Draft ใน PEAK');
     case 'needs_contact': case 'needs_service_code': case 'qt_error': return W('ฝ่ายบัญชีแก้ข้อมูลใน PEAK ก่อนสร้าง QT');
     case 'needs_review': return Y('แก้คำอธิบายเพิ่มเติมตามหมายเหตุ (ฝ่ายบัญชีจะตีกลับ แล้วกดสร้างคำขอใหม่จากข้อมูลเดิม)');
-    case 'rejected': return replaced.has(q.requestId) ? W('ส่งคำขอใหม่แทนแล้ว') : Y('ดูเหตุผลในหมายเหตุ แล้วกด "สร้างคำขอใหม่จากข้อมูลเดิม"');
+    case 'rejected': return replaced.has(q.requestId) ? W('ส่งคำขอใหม่แทนแล้ว') : Y('ดูเหตุผลที่ตีกลับ แล้วกด "สร้างคำขอใหม่จากข้อมูลเดิม"');
     case 'qt_draft': return W('ฝ่ายบัญชีอนุมัติ QT ใน PEAK');
     case 'cancelled': return W('ยกเลิกแล้ว');
   }
@@ -1564,7 +1572,7 @@ function renderMine() {
       ${q.peakQtNo && pendEdit('QT', q.peakQtNo) ? editNote(pendEdit('QT', q.peakQtNo)) : ''}
       ${actions ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${actions}</div>` : ''}<span id="qm-${esc(q.requestId)}"></span>
       <details class="more"><summary>รายละเอียด${mineIvs.length ? ` · INV ${mineIvs.length} ใบ` : ''}</summary>
-        <div class="list-sub">${esc(q.requestId)}${q.replaces ? ` <span class="small">(แทนคำขอ ${esc(q.replaces)} ที่ถูกตีกลับ)</span>` : ''} · ${esc(q.createdAt)} · ${esc(q.segment)}${q.opportunityId ? ' · ' + esc(q.opportunityId) : ''}${op ? ' · ' + esc(q.salesName) : ''}<br>${heroes}${q.peakNote ? `<br><span class="small">หมายเหตุ: ${esc(q.peakNote)}</span>` : ''}</div>
+        <div class="list-sub">${esc(q.requestId)}${q.replaces ? ` <span class="small">(แทนคำขอ ${esc(q.replaces)} ที่ถูกตีกลับ)</span>` : ''} · ${esc(q.createdAt)} · ${esc(q.segment)}${q.opportunityId ? ' · ' + esc(q.opportunityId) : ''}${op ? ' · ' + esc(q.salesName) : ''}<br>${heroes}${q.peakNote ? `<br><span class="small">${q.status === 'rejected' ? 'เหตุผลที่ตีกลับ' : 'หมายเหตุ'}: ${esc(q.peakNote)}</span>` : ''}</div>
         ${PEAK_LIVE && q.peakQtId && q.peakQtNo ? `<details class="qlive" ontoggle="if(this.open)liveQt('${esc(q.requestId)}')"><summary class="small" style="cursor:pointer;margin-top:6px">🔎 ดู QT ล่าสุดจาก PEAK</summary><div id="qlv-${esc(q.requestId)}" class="small">กำลังโหลด…</div></details>` : ''}
         ${mineIvs.length ? `<div class="inv-mini">${mineIvs.map((v) => `<div class="inv-mini-row"><span class="mono">${esc(v.ivRequestId)}</span><span>${esc(v.company)} · ${fmt(ivAmt(v).amt)}</span><span>${st(IV_ST, v.status)} ${st(ORIG_ST, v.originalStatus)}</span></div>`).join('')}</div>` : ''}
       </details>
@@ -1683,7 +1691,7 @@ async function submitRT() {
   const btn = $('r-submit'); btn.disabled = true;
   try {
     if (f) body.file = { name: f.name, type: f.type, data: await readFileB64(f) };
-    const d = await withLoading('กำลังส่งคำขอใบเสร็จ…', () => postChecked('/api/invoice-requests', body, true));
+    const d = await withLoading('กำลังส่งคำขอใบเสร็จ…', () => postChecked('/api/invoice-requests', body, 'rt'));
     if (!d) { msg('r-msg', 'info', 'ยังไม่ได้ส่ง'); return; }
     $('r-msg').innerHTML = `<div class="done-card"><b>✓ ส่งคำขอ ${esc(d.rtRequestId)} แล้ว</b><div style="margin:6px 0 10px">${esc(d.message)}</div><button class="btn btn-o btn-sm" onclick="go('mine');setMine('rt',document.querySelectorAll('#mine-seg button')[2])">ดูในคำขอของฉัน</button></div>`;
     $('r-qt').value = ''; $('r-qtno-wrap').hidden = true;

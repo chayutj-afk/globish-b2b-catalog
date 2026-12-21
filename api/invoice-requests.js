@@ -206,6 +206,16 @@ async function create(req, res, user) {
     const hit = requests.find((x) => String(x.peakQtNo || '').trim().toUpperCase() === String(r.qtNo).trim().toUpperCase()
       && ['qt_approved', 'accepted', 'iv_requested', 'iv_issued'].includes(x.status));
     if (hit) { r.requestId = hit.requestId; r.offReason = ''; typed = true; }
+    // Known to the app but not billable (Draft in PEAK, rejected, cancelled): typing its number as an
+    // outside QT must not skip the approval and balance checks.
+    else {
+      const known = requests.find((x) => String(x.peakQtNo || '').trim().toUpperCase() === String(r.qtNo).trim().toUpperCase());
+      if (known) {
+        throw bad(['cancelled', 'rejected'].includes(known.status)
+          ? `QT ${known.peakQtNo} ถูกยกเลิกหรือตีกลับในระบบแล้ว ขอ INV จาก QT นี้ไม่ได้`
+          : `QT ${known.peakQtNo} อยู่ในระบบแต่ยังไม่ได้อนุมัติใน PEAK ขอ INV ได้หลังฝ่ายบัญชีอนุมัติ QT แล้ว`, 409);
+      }
+    }
   }
   let linked = null;
   if (r.requestId) {
@@ -1485,11 +1495,14 @@ async function createReceipt(req, res, user) {
       throw e;
     }
     const since = Date.now() - 14 * 86400e3;
-    const same = rows.filter((x) => x.taxId === r.taxId && Math.abs(ar.num(x.price) - r.price) < 0.01 && !DEAD.has(x.status)
+    // Same customer, same amount after discount: the same money, however the price and discount were split.
+    const netOf = (x) => round2(ar.num(x.price) - ar.num(x.discount));
+    const net = round2(r.price - r.discount);
+    const same = rows.filter((x) => x.taxId === r.taxId && Math.abs(netOf(x) - net) < 0.01 && !DEAD.has(x.status)
       && (ar.parseDate(x.createdAt) || 0) > since - 86400e3);
     if (same.length) {
-      const e = bad(`มีคำขอใบเสร็จของ ${r.billName} ยอดเดียวกันอยู่แล้ว ${same.length} ใบ`, 409);
-      e.extra = { duplicate: true, matches: same.slice(-5).map((x) => ({ id: x.rtRequestId, createdAt: x.createdAt, by: x.salesName, status: x.status, ivNo: x.peakRtNo, amount: x.price })) };
+      const e = bad(`มีคำขอใบเสร็จของ ${r.billName} ยอดหลังส่วนลดเดียวกันอยู่แล้ว ${same.length} ใบ`, 409);
+      e.extra = { duplicate: true, matches: same.slice(-5).map((x) => ({ id: x.rtRequestId, createdAt: x.createdAt, by: x.salesName, status: x.status, ivNo: x.peakRtNo, amount: netOf(x) })) };
       throw e;
     }
   }

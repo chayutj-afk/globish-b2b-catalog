@@ -1412,7 +1412,15 @@ async function loadAll() {
     const [a, b, c, d] = await Promise.all([api('/api/requests'), api('/api/invoice-requests'), api('/api/invoice-requests?view=receipts'), api('/api/invoice-requests?view=edits')]);
     loadClasses();
     REQS = a.requests; PEAK_LIVE = !!a.peakLive; IVS = b.requests; RTS = c.requests; EDITS = d.requests; fillWho();
-    fillQTPicker(); renderMine(); renderPending(); updateSum(); autoTab(); applyDeep(); rememberMine(); markHit();
+    fillQTPicker(); renderMine();
+    // Keep unsent reasons only for requests still showing a reject control after refresh.
+    const reasons = () => $('tab-pend').querySelectorAll('input[id^="ivr-"], input[id^="rtr-"]');
+    const drafts = new Map(Array.from(reasons(), input => [input.id, input.value]));
+    renderPending();
+    for (const input of reasons()) {
+      if (drafts.has(input.id)) input.value = drafts.get(input.id);
+    }
+    updateSum(); autoTab(); applyDeep(); rememberMine(); markHit();
   } catch (e) {
     $('mine-qt').innerHTML = $('mine-inv').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
@@ -2475,10 +2483,10 @@ function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
   // Only the "เลือกจาก B2B Catalog" trip keeps the draft (data-keep).
   let KEEP = false;
   const QT_FIELDS = ['q-opp-y', 'q-opp-n', 'q-opp-x', 'q-tax', 'q-branch', 'q-client', 'q-company', 'q-date', 'q-term', 'q-wht', 'q-note', 'q-email'];
-  const dirty = () => ['r-tax', 'r-name', 'r-price', 'r-pkg'].some((id) => $(id).value.trim()) || CART.length > 0 || QT_FIELDS.some((id) => $(id).value.trim()) || !!$('i-qt').value.trim() || (INV_DIRTY && INVS.some((x) => x.amountPreVat || x.wantedIssueDate));
+  const dirty = () => ['r-tax', 'r-name', 'r-price', 'r-pkg', 'r-ref', 'i-fin-phone'].some((id) => $(id).value.trim()) || CART.length > 0 || QT_FIELDS.some((id) => $(id).value.trim()) || !!$('i-qt').value.trim() || (INV_DIRTY && INVS.some((x) => x.amountPreVat || x.wantedIssueDate));
   const clearAll = () => { try { localStorage.removeItem(CART_KEY); localStorage.removeItem(DRAFT_KEY); } catch {} };
   const leaveAsk = () => ask({ kind: 'warn', title: 'ออกจากหน้านี้?', ok: 'ออกและล้างข้อมูล', cancel: 'อยู่ต่อ',
-    html: '<p>ข้อมูลที่กรอกไว้ในฟอร์ม QT / INV และรายการสินค้าในคำขอจะถูกล้าง ถ้ายังไม่ได้ส่ง ให้กด <b>อยู่ต่อ</b> แล้วส่งก่อน</p>' });
+    html: '<p>ข้อมูลที่กรอกไว้ในฟอร์ม QT / INV / RT และรายการสินค้าในคำขอจะถูกล้าง ถ้ายังไม่ได้ส่ง ให้กด <b>อยู่ต่อ</b> แล้วส่งก่อน</p>' });
   document.addEventListener('click', async (e) => {
     const a = e.target.closest('a[href]'), out = e.target.closest('#out-btn');
     if (!a && !out) return;

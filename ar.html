@@ -240,6 +240,8 @@ table.sum tr.now td{background:var(--primary-soft)}
 </main></div></div>
 <script>
 const $ = (id) => document.getElementById(id);
+// One or more customer emails, separated by comma / semicolon / space (same rule as lib/emails.js).
+const emailsOk = (v) => { const l = String(v || '').split(/[\s,;]+/).filter(Boolean); return l.length >= 1 && l.length <= 5 && l.every((e) => /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(e)); };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const fmt0 = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -743,7 +745,7 @@ function openPaid(iv) {
       <textarea id="pd-nt" rows="2" maxlength="500" style="width:100%" placeholder="เช่น สลิป 44,156.26 บาท โอนรวม IV-001 และ IV-002 ใบละ 22,078.13 บาท"></textarea>
       <div class="sub">ถ้าโอนรวมหลายใบ ให้กรอกยอดที่ได้รับเฉพาะ INV นี้ แล้วระบุเลข INV อื่นในโน้ต</div></div>`}
     ${paid || hasRt ? '' : `<div class="row"><div class="fg"><label>ส่งใบเสร็จทาง *</label><select id="pd-ch" onchange="$('pd-em-w').hidden=!/email/.test(this.value);$('pd-ad-w').hidden=!/post/.test(this.value)"><option value="sales">ส่งไฟล์ให้ Sales</option><option value="email">ส่งอีเมลลูกค้า</option><option value="post">ส่งตัวจริงตามที่อยู่</option><option value="email_post">ส่งอีเมลและตัวจริง</option></select></div>
-    <div class="fg" id="pd-em-w" hidden><label>อีเมลลูกค้า *</label><input type="email" id="pd-em" maxlength="120" value="${esc(r.financeEmail || '')}"></div></div>
+    <div class="fg" id="pd-em-w" hidden><label>อีเมลลูกค้า *</label><input id="pd-em" type="text" inputmode="email" autocomplete="off" spellcheck="false" maxlength="600" placeholder="a@company.com, b@company.com" value="${esc(r.financeEmail || '')}"></div></div>
     <div class="fg" id="pd-ad-w" hidden><label>ที่อยู่ส่งตัวจริง *</label><input type="text" id="pd-ad" maxlength="600" value="${esc(r.deliveryAddress || '')}"></div>`}
     <div class="fg"><label>เหตุผลที่จ่ายช้า (ถ้ามี)</label><select id="pd-dl">${opt(L.delay, r.delayReason, '—')}</select></div>
     <p class="small">วันนัดจ่ายจะถูกปรับให้เท่ากับวันรับเงิน และระบบเก็บวันนัดเดิมไว้ให้ดูว่าจ่ายก่อนหรือหลังนัด<br>ใบเสร็จ (RT) ฝ่ายบัญชีออกจาก INV นี้ได้หลังบันทึกรับเงิน ที่หน้า รออนุมัติ › ใบเสร็จ${PN.some((n) => n.status === 'new' && String(n.ivNo).toUpperCase() === String(iv).toUpperCase()) ? ' · <b>เซลแจ้งจ่าย INV นี้ไว้แล้ว</b> ยืนยันจากรายการด้านบนจะได้ข้อมูลและสลิปที่เซลแนบ' : ''}</p>`,
@@ -770,7 +772,7 @@ function openPaid(iv) {
       }
       if (!paid && !hasRt) {
         Object.assign(body, { deliveryChannel: val('pd-ch'), email: val('pd-em'), deliveryAddress: val('pd-ad') });
-        if (/email/.test(body.deliveryChannel) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) { err('ใส่อีเมลลูกค้าสำหรับส่งใบเสร็จ'); return false; }
+        if (/email/.test(body.deliveryChannel) && !emailsOk(body.email)) { err('ใส่อีเมลลูกค้าสำหรับส่งใบเสร็จ'); return false; }
         if (/post/.test(body.deliveryChannel) && !body.deliveryAddress) { err('ใส่ที่อยู่ส่งใบเสร็จตัวจริง'); return false; }
       }
       const diff = Math.round((toNum(body.paidAmount) + fee - expNow) * 100) / 100;

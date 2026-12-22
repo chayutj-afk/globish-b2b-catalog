@@ -176,7 +176,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
     <div class="row c3">
       <div class="fg"><label>หัก ณ ที่จ่าย *</label><select id="q-wht"><option value="">— เลือก —</option><option value="0">ไม่หัก ณ ที่จ่าย</option><option value="3">หัก 3% (ค่าบริการ · นิติบุคคล)</option><option value="1">หัก 1% (หน่วยงานรัฐ)</option><option value="2">หัก 2%</option><option value="5">หัก 5%</option></select><div class="sub">ลูกค้านิติบุคคลส่วนใหญ่หัก 3% · บุคคลธรรมดาไม่หัก · หน่วยงานรัฐ 1%</div></div>
       <div class="fg"><label>ลูกค้าต้องออก PO ไหม</label><select id="q-po"><option value="no">ไม่ต้องใช้ PO</option><option value="yes">ต้องมี PO</option></select></div>
-      <div class="fg"><label>อีเมลลูกค้า (สำหรับส่งเอกสาร) *</label><input id="q-email" type="email" maxlength="120" placeholder="name@company.com"></div>
+      <div class="fg"><label>อีเมลลูกค้า (สำหรับส่งเอกสาร) *</label><input id="q-email" type="text" inputmode="email" autocomplete="off" spellcheck="false" maxlength="600" placeholder="a@company.com, b@company.com"><div class="small">ใส่ได้หลายอีเมล คั่นด้วย , (สูงสุด 5)</div></div>
     </div>
     <input type="hidden" id="q-replaces"><div class="row c1"><div class="fg"><label>หมายเหตุถึงฝ่ายบัญชี</label><input id="q-note" type="text" maxlength="1000" placeholder="ถ้ามี เช่น เงื่อนไขพิเศษที่ฝ่ายบัญชีควรรู้"></div></div>
   </div>
@@ -246,7 +246,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
     </div>
     <div class="row c3">
       <div class="fg"><label>ชื่อ *</label><input id="i-fin-name" type="text" maxlength="120"></div>
-      <div class="fg"><label>อีเมล *</label><input id="i-fin-email" type="email" maxlength="120"></div>
+      <div class="fg"><label>อีเมล *</label><input id="i-fin-email" type="text" inputmode="email" autocomplete="off" spellcheck="false" maxlength="600" placeholder="a@company.com, b@company.com"><div class="small">ใส่ได้หลายอีเมล คั่นด้วย , (สูงสุด 5)</div></div>
       <div class="fg"><label>เบอร์โทร *</label><input id="i-fin-phone" type="tel" maxlength="40"></div>
     </div>
     <div class="row c1"><div class="fg"><label>หมายเหตุถึงฝ่ายบัญชี</label><input id="i-note" type="text" maxlength="1000"></div></div>
@@ -304,7 +304,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
     <h2>3. ส่งเอกสาร</h2>
     <div class="row c3">
       <div class="fg"><label>ช่องทาง *</label><select id="r-ch" onchange="onRtCh()"><option value="sales">ส่งไฟล์ให้ Sales</option><option value="email">ส่งอีเมลลูกค้า</option><option value="post">ส่งตัวจริงตามที่อยู่</option><option value="email_post">ส่งอีเมลและส่งตัวจริง</option></select></div>
-      <div class="fg" id="r-email-wrap" hidden><label>อีเมลลูกค้า *</label><input id="r-email" type="email" maxlength="120"></div>
+      <div class="fg" id="r-email-wrap" hidden><label>อีเมลลูกค้า *</label><input id="r-email" type="text" inputmode="email" autocomplete="off" spellcheck="false" maxlength="600" placeholder="a@company.com, b@company.com"><div class="small">ใส่ได้หลายอีเมล คั่นด้วย , (สูงสุด 5)</div></div>
     </div>
     <div class="row c1" id="r-dlv-wrap" hidden><div class="fg"><label>ที่อยู่จัดส่ง (ถ้าไม่ใช่ที่อยู่ตามเอกสาร)</label><textarea id="r-dlv" rows="2" maxlength="600" placeholder="ชื่อผู้รับ เบอร์โทร ที่อยู่"></textarea></div></div>
     <div class="row c1"><div class="fg"><label>หมายเหตุถึงฝ่ายบัญชี</label><input id="r-note" type="text" maxlength="1000"></div></div>
@@ -387,6 +387,8 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
 <script>
 // ─── helpers ───────────────────────────────────────────────
 const $ = (id) => document.getElementById(id);
+// One or more customer emails, separated by comma / semicolon / space (same rule as lib/emails.js).
+const emailsOk = (v) => { const l = String(v || '').split(/[\s,;]+/).filter(Boolean); return l.length >= 1 && l.length <= 5 && l.every((e) => /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(e)); };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const toNum = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
@@ -1091,7 +1093,7 @@ async function submitQT() {
   if (!body.wantedQtDate) return fieldError('q-date', 'ใส่วันที่ต้องการให้ลงใน QT');
   if (body.creditTermDays === '') return fieldError('q-term', 'ใส่เครดิตเทอม (วัน)');
   if (body.whtRate === '') return fieldError('q-wht', 'เลือกหัก ณ ที่จ่าย (ไม่หัก / 1% / 2% / 3% / 5%)');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail)) return fieldError('q-email', 'ใส่อีเมลลูกค้าสำหรับส่งเอกสาร');
+  if (!emailsOk(body.customerEmail)) return fieldError('q-email', 'ใส่อีเมลลูกค้าสำหรับส่งเอกสาร');
   const badSvc = CART.find((it) => kindOf(it) === 'service' && it.svc !== 'ok' && it.svc !== 'inactive');
   if (badSvc) return fieldError('q-items-card', `รหัส ${badSvc.code || '(ว่าง)'} ไม่พบใน PEAK แก้ก่อนส่ง`);
   if (!CART.length) return fieldError('q-items-card','เพิ่มสินค้าอย่างน้อย 1 รายการ');
@@ -1324,7 +1326,7 @@ async function submitINV() {
     body.confirmDuplicate = true;
   }
   if (!body.poNeeded) return msg('i-msg', 'err', 'เลือกว่าลูกค้าต้องใช้ PO ในการวางบิลไหม');
-  if (!body.financeContact || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.financeEmail) || !/\d{9,}/.test(body.financePhone.replace(/\D/g, ''))) return msg('i-msg', 'err', 'ใส่ชื่อ อีเมล และเบอร์โทรผู้ติดต่อฝ่ายการเงินของลูกค้าให้ครบ');
+  if (!body.financeContact || !emailsOk(body.financeEmail) || !/\d{9,}/.test(body.financePhone.replace(/\D/g, ''))) return msg('i-msg', 'err', 'ใส่ชื่อ อีเมล และเบอร์โทรผู้ติดต่อฝ่ายการเงินของลูกค้าให้ครบ');
   if (!$('i-off-wrap').hidden && !body.offReason) return msg('i-msg', 'err', 'เลือก QT จากระบบ หรือใส่เหตุผลที่ใช้ QT นอกระบบ');
   if (!$('i-over-wrap').hidden && !body.overReason) return msg('i-msg', 'err', 'ยอดรวมเกิน QT ใส่เหตุผลก่อนส่ง');
   if (f.size > 3 * 1024 * 1024) return msg('i-msg', 'err', 'ไฟล์ใหญ่เกิน 3 MB ลองย่อหรือแปลงเป็น PDF ก่อน');
@@ -1478,7 +1480,7 @@ async function openPayNotice(id) {
     <div class="row"><div class="fg"><label>วิธีชำระ *</label><select id="pn-mt">${PAY_METHODS.map((m) => `<option value="${m}">${PAY_METHOD_TH[m]}</option>`).join('')}</select></div><div class="fg"><label>สลิป / หลักฐาน <span id="pn-file-req">*</span></label><input id="pn-file" type="file" accept=".pdf,.jpg,.jpeg,.png"></div></div>
     ${pre ? `<div class="fg"><label for="pn-wht">ลูกค้าหัก ณ ที่จ่าย</label><select id="pn-wht" onchange="pnWht(this)">${[0, 1, 2, 3, 5].map((p) => `<option value="${p}"${p === w0 ? ' selected' : ''}>${p ? p + '%' : 'ไม่หัก'}</option>`).join('')}</select><div class="sub">เปลี่ยนเมื่อลูกค้าหักต่างจากที่ระบุใน INV ยอดที่ควรได้รับจะปรับตาม</div></div>` : ''}
     <div class="row"><div class="fg"><label>ส่งใบเสร็จทาง *</label><select id="pn-ch" onchange="$('pn-em-w').hidden=!/email/.test(this.value);$('pn-ad-w').hidden=!/post/.test(this.value)"><option value="sales">ส่งไฟล์ให้ Sales</option><option value="email">ส่งอีเมลลูกค้า</option><option value="post">ส่งตัวจริงตามที่อยู่</option><option value="email_post">ส่งอีเมลและตัวจริง</option></select></div>
-    <div class="fg" id="pn-em-w" hidden><label>อีเมลลูกค้า *</label><input id="pn-em" type="email" maxlength="120" value="${esc(v.financeEmail || '')}"></div></div>
+    <div class="fg" id="pn-em-w" hidden><label>อีเมลลูกค้า *</label><input id="pn-em" type="text" inputmode="email" autocomplete="off" spellcheck="false" maxlength="600" placeholder="a@company.com, b@company.com" value="${esc(v.financeEmail || '')}"></div></div>
     <div class="fg" id="pn-ad-w" hidden><label>ที่อยู่ส่งตัวจริง *</label><input id="pn-ad" type="text" maxlength="600" value="${esc(v.originalAddress || v.deliveryAddress || '')}"></div>
     ${wh ? `<div class="pc-note" style="margin:6px 0"><label style="display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:500"><input id="pn-wh" type="checkbox" style="width:auto" onchange="$('pn-wh-w').hidden=!this.checked;$('pn-file-req').textContent=this.checked?'(ไม่บังคับ)':'*'"> ลูกค้าจ่ายผ่าน Whitehouse (WH รับเงินและออกใบเสร็จไปแล้ว)</label>
       <div id="pn-wh-w" hidden><div class="small" style="margin:6px 0">ใส่ทั้งสองช่องให้ฝ่ายบัญชีกระทบยอด เมื่อเลือกข้อนี้ไม่ต้องแนบสลิป</div>
@@ -1691,7 +1693,7 @@ async function submitRT() {
   const need = [[/^\d{13}$/.test(body.taxId), 'กรอกเลข 13 หลัก'], [body.billName, 'ใส่ชื่อที่ออกในเอกสาร'], [body.address, 'ใส่ที่อยู่ตามเอกสาร'],
     [!whNeeded(body.segment) || body.whStudent, 'ใส่ชื่อ / ID ผู้เรียนใน Whitehouse'], [!whNeeded(body.segment) || body.packages, 'ใส่ Package ID / รหัสคอร์ส'], [body.packages || body.description, 'ใส่ชื่อคอร์ส / รายละเอียดที่ให้ขึ้นในเอกสาร'],
     [toNum(body.price) > 0, 'ใส่ราคาขาย'], [body.whtRate !== '', 'เลือกหัก ณ ที่จ่าย'], [v('r-oldhas'), 'เลือกว่า WH ออกใบเสร็จให้ลูกค้าไปแล้วหรือยัง'], [v('r-oldhas') !== 'yes' || v('r-oldrt'), 'ใส่เลขใบเสร็จเดิมจาก Whitehouse'], [body.paidDate, 'ใส่วันที่ลูกค้าชำระ'],
-    [!/email/.test(body.deliveryChannel) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email), 'ใส่อีเมลลูกค้าให้ถูกต้อง']];
+    [!/email/.test(body.deliveryChannel) || emailsOk(body.email), 'ใส่อีเมลลูกค้าให้ถูกต้อง']];
   need.push([$('r-qt').value !== '__ext' || rtQtNo(), 'ใส่เลขที่ QT นอกระบบ']);
   const fields=['tax','name','addr','stu','pkg','desc','price','wht','oldhas','oldrt','paid','email','qtno'];
   const first=[12,0,1,2,3,4,8,9,5,6,7,10,11].find(i=>!need[i][0]);
@@ -1841,11 +1843,11 @@ function renderPendingMore() {
     ${whOpen(v).length ? `<div class="pc-note err" style="margin:0 16px 10px"><b>⚠️ จ่ายผ่าน Whitehouse: อย่าสร้างใบเสร็จใหม่</b> WH ออกใบเสร็จและลงรับเงินใน PEAK ไปแล้ว ให้ <b>void ใบเดิม</b> ใน PEAK แล้วสร้างใหม่ <b>เลขเดิม วันที่เดิม</b> ในนามบริษัท จากนั้นใส่ลิงก์ของใบใหม่ด้านล่าง</div>
     <div class="pc-act" style="flex-wrap:wrap">
       ${dlvSummary(v, k)}<span id="pid-${k}" ${v.payNotice && v.payNotice.deliveryChannel ? 'hidden' : ''}><select id="pic-${k}" onchange="document.getElementById('pia-${k}').hidden=!/post/.test(this.value);document.getElementById('pie-${k}').hidden=!/email/.test(this.value)">${(() => { const c = (v.payNotice && v.payNotice.deliveryChannel) || 'sales'; return [['sales', 'ส่งไฟล์ให้ Sales'], ['email', 'ส่งอีเมลลูกค้า'], ['post', 'ส่งตัวจริงตามที่อยู่'], ['email_post', 'ส่งอีเมลและตัวจริง']].map(([x, t]) => `<option value="${x}"${x === c ? ' selected' : ''}>${t}</option>`).join(''); })()}</select>
-      <input id="pie-${k}" type="email" maxlength="120" placeholder="อีเมลลูกค้า" value="${esc((v.payNotice && v.payNotice.email) || v.financeEmail || '')}" ${/email/.test((v.payNotice && v.payNotice.deliveryChannel) || '') ? '' : 'hidden'} style="width:200px"><input id="pia-${k}" type="text" maxlength="600" placeholder="ที่อยู่ส่งตัวจริง" value="${esc((v.payNotice && v.payNotice.deliveryAddress) || v.originalAddress || v.deliveryAddress || '')}" ${/post/.test((v.payNotice && v.payNotice.deliveryChannel) || '') ? '' : 'hidden'} style="width:260px"></span>
+      <input id="pie-${k}" type="text" inputmode="email" autocomplete="off" spellcheck="false" maxlength="600" placeholder="อีเมลลูกค้า (คั่นด้วย ,)" value="${esc((v.payNotice && v.payNotice.email) || v.financeEmail || '')}" ${/email/.test((v.payNotice && v.payNotice.deliveryChannel) || '') ? '' : 'hidden'} style="width:200px"><input id="pia-${k}" type="text" maxlength="600" placeholder="ที่อยู่ส่งตัวจริง" value="${esc((v.payNotice && v.payNotice.deliveryAddress) || v.originalAddress || v.deliveryAddress || '')}" ${/post/.test((v.payNotice && v.payNotice.deliveryChannel) || '') ? '' : 'hidden'} style="width:260px"></span>
       ${whOpen(v).map((x, i) => { const kk = `${k}-${i}`; return `<div style="flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="small">รอบ ${esc(x.paidDate)} · <b>${fmt(toNum(x.amount))}</b> · Order ${esc(x.wh.order)}</span><label class="small" for="whn-${kk}">เลขใบเสร็จ (เลขเดิมของ WH) *</label><input id="whn-${kk}" type="text" maxlength="40" value="${esc(x.wh.receipt)}" style="width:170px"><label class="small" for="whl-${kk}">ลิงก์ใบใหม่ใน PEAK *</label><input id="whl-${kk}" class="grow" type="text" maxlength="500" placeholder="https://doc.peakaccount.com/…"><button class="btn btn-p btn-sm" type="button" onclick="rtFromWh('${k}','${esc(x.noticeId)}','${kk}')">✓ void และออกใหม่แล้ว</button></div>`; }).join('')}<span id="pim-${k}"></span></div></div>` : `
     <div class="pc-act" style="flex-wrap:wrap">${PEAK_LIVE ? `<label class="small" for="pacc-${k}">เงินเข้าบัญชี (PEAK) *</label><select id="pacc-${k}" class="paym" data-m="${esc(v.ar.paymentMethod || '')}" style="max-width:320px"><option value="">กำลังโหลด…</option></select>` : MANUAL_RT(k)}
       ${dlvSummary(v, k)}<span id="pid-${k}" ${v.payNotice && v.payNotice.deliveryChannel ? 'hidden' : ''}><select id="pic-${k}" onchange="document.getElementById('pia-${k}').hidden=!/post/.test(this.value);document.getElementById('pie-${k}').hidden=!/email/.test(this.value)">${(() => { const c = (v.payNotice && v.payNotice.deliveryChannel) || 'sales'; return [['sales', 'ส่งไฟล์ให้ Sales'], ['email', 'ส่งอีเมลลูกค้า'], ['post', 'ส่งตัวจริงตามที่อยู่'], ['email_post', 'ส่งอีเมลและตัวจริง']].map(([x, t]) => `<option value="${x}"${x === c ? ' selected' : ''}>${t}</option>`).join(''); })()}</select>
-      <input id="pie-${k}" type="email" maxlength="120" placeholder="อีเมลลูกค้า" value="${esc((v.payNotice && v.payNotice.email) || v.financeEmail || '')}" ${/email/.test((v.payNotice && v.payNotice.deliveryChannel) || '') ? '' : 'hidden'} style="width:200px"><input id="pia-${k}" type="text" maxlength="600" placeholder="ที่อยู่ส่งตัวจริง" value="${esc((v.payNotice && v.payNotice.deliveryAddress) || v.originalAddress || v.deliveryAddress || '')}" ${/post/.test((v.payNotice && v.payNotice.deliveryChannel) || '') ? '' : 'hidden'} style="width:260px"></span>
+      <input id="pie-${k}" type="text" inputmode="email" autocomplete="off" spellcheck="false" maxlength="600" placeholder="อีเมลลูกค้า (คั่นด้วย ,)" value="${esc((v.payNotice && v.payNotice.email) || v.financeEmail || '')}" ${/email/.test((v.payNotice && v.payNotice.deliveryChannel) || '') ? '' : 'hidden'} style="width:200px"><input id="pia-${k}" type="text" maxlength="600" placeholder="ที่อยู่ส่งตัวจริง" value="${esc((v.payNotice && v.payNotice.deliveryAddress) || v.originalAddress || v.deliveryAddress || '')}" ${/post/.test((v.payNotice && v.payNotice.deliveryChannel) || '') ? '' : 'hidden'} style="width:260px"></span>
       ${PEAK_LIVE ? `<button class="btn btn-p btn-sm" onclick="rtMake('${k}')" title="สร้างใบเสร็จ/ใบกำกับภาษี Draft จาก INV นี้ใน PEAK พร้อมรายการรับเงินและสลิป">🧾 สร้างใบเสร็จ Draft ใน PEAK</button>` : `<button class="btn btn-p btn-sm" onclick="rtFromInv('${k}')">🧾 ออกใบเสร็จแล้ว</button>`}<span id="pim-${k}"></span>
       ${PEAK_LIVE && !v.peakIvId ? `<details class="more" style="flex-basis:100%"><summary>ออกใบเสร็จใน PEAK เองแล้ว? ใส่เลขที่นี่</summary><div class="pc-act" style="flex-wrap:wrap">${MANUAL_RT(k)}<button class="btn btn-o btn-sm" onclick="rtFromInv('${k}')">🧾 ออกใบเสร็จแล้ว</button></div></details>` : ''}</div></div>`}`; }).join('') : '';
   const rtDraftHtml = rtDraft.length ? `<div class="sec-h">ใบเสร็จ Draft รออนุมัติใน PEAK <span class="n">${rtDraft.length} รายการ</span></div><p class="hint">ตรวจใบเสร็จใน PEAK (ยอด หัก ณ ที่จ่าย บัญชีที่รับเงิน) อนุมัติใน PEAK แล้วกด <b>เช็กสถานะจาก PEAK</b> (ระบบไม่ได้อนุมัติแทน)</p>` + rtDraft.map((r) => `<div class="pcard"><div class="pc-body"><div class="pc-top"><div class="pc-title">${esc(r.billName)}<small>${esc(r.peakRtNo)} · จาก ${esc(r.refDoc)} · ${esc(r.salesName)}</small></div><div class="pc-amt"><b>${esc(r.deliveryChannel)}</b><span>ส่งใบเสร็จ</span></div></div>${r.accountNote ? `<div class="pc-note small">${esc(r.accountNote)}</div>` : ''}</div>
@@ -2223,6 +2225,7 @@ function renderPending() {
       ${F('เครดิต', q.creditTermDays ? esc(q.creditTermDays) + ' วัน' : '')}
       ${F('วันที่ใน QT', esc(q.wantedQtDate))}
       ${F('ภาษา / PO', esc(q.docLang) + (q.poRequired === 'Yes' ? ' · ต้องมี PO' : ''))}
+      ${F('อีเมลลูกค้า', esc(q.customerEmail))}
       ${F('Opportunity', esc(q.opportunityId))}
       ${(() => { let p = null; try { p = JSON.parse(q.classPicks || 'null'); } catch {} return p ? Object.entries(p).map(([g, v]) => F(esc(((CLS || []).find((x) => x.code === g) || { name: g }).name), esc(v ? clsName(g, v) : 'ไม่ติด'))).join('') : ''; })()}
     </div>
@@ -2266,6 +2269,7 @@ function renderPending() {
         ${F('เครดิต', v.creditTermDays ? esc(v.creditTermDays) + ' วัน' : '')}
         ${F('ผู้เรียน', v.students ? esc(v.students) + ' คน' + (toNum(v.students) > 0 ? ` <span class="small">(≈ ${fmt(toNum(v.amountPreVat) / toNum(v.students))}/คน)</span>` : '') : '')}
         ${F('เลขภาษี / สาขา', esc(v.taxId) + ' / ' + esc(v.branch))}
+        ${F('ผู้ติดต่อการเงิน', [v.financeContact, v.financeEmail, v.financePhone].filter(Boolean).map(esc).join(' · '))}
         ${F('PO', esc(v.poNo))}
         ${F('วางบิลต้องใช้ PO', { yes: 'ใช่', no: 'ไม่ใช้', unknown: 'ยังไม่ทราบ' }[v.poNeeded] || '')}
         ${F('รอบจ่ายลูกค้า', esc(v.payCycle))}

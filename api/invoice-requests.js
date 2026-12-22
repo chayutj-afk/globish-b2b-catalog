@@ -1437,14 +1437,21 @@ function rtTwins(r, rows, invs) {
   const tax = String(r.taxId || '').replace(/\D/g, ''), net = round2(ar.num(r.price) - ar.num(r.discount)), day = ar.parseDate(r.paidDate);
   if (!tax || !(net > 0) || day === null) return [];
   const out = [], seen = new Set();
-  const add = (rtNo, ivNo, src) => { const k = String(rtNo).toUpperCase(); if (rtNo && !seen.has(k)) { seen.add(k); out.push({ rtNo, ivNo: /^IV-/i.test(ivNo || '') ? ivNo : '', paidDate: r.paidDate, amount: net, src }); } };
+  // name: the earlier customer's name, so the box can show it even when Sales cannot read the INV (issued outside the app).
+  const add = (rtNo, ivNo, src, name) => { const k = String(rtNo).toUpperCase(); if (rtNo && !seen.has(k)) { seen.add(k); out.push({ rtNo, ivNo: /^IV-/i.test(ivNo || '') ? ivNo : '', paidDate: r.paidDate, amount: net, src, name: String(name || '').slice(0, 200) }); } };
   for (const x of rows) {
     if (x.rtRequestId === r.rtRequestId || x.status !== 'issued' || !x.peakRtNo) continue;
-    if (String(x.taxId || '').replace(/\D/g, '') === tax && Math.abs(round2(ar.num(x.price) - ar.num(x.discount)) - net) < 0.01 && ar.parseDate(x.paidDate) === day) add(x.peakRtNo, x.refDoc, 'rt');
+    if (String(x.taxId || '').replace(/\D/g, '') === tax && Math.abs(round2(ar.num(x.price) - ar.num(x.discount)) - net) < 0.01 && ar.parseDate(x.paidDate) === day) add(x.peakRtNo, x.refDoc, 'rt', x.billName);
   }
+  // The INV row keeps its amount before VAT; the request is typed in its customer type's basis. VAT-inclusive
+  // types (B2C / B2E / MaoMao / Others, VAT-inclusive in PEAK too) are compared with the INV incl. VAT.
+  const incl = vatIncluded(r.segment);
+  const sameMoney = (pre) => incl
+    ? Math.abs(round2(pre * (1 + ar.VAT)) - net) < 0.01 || Math.abs(pre - vatSplit(net, true).preVat) < 0.01
+    : Math.abs(pre - net) < 0.01;
   for (const a of invs) {
     if (!a.rtNo || a.docStatus === 'Cancelled' || a.docStatus === 'Replaced') continue;
-    if (String(a.taxId || '').replace(/\D/g, '') === tax && Math.abs(ar.num(a.preVat) - net) < 0.01 && ar.parseDate(a.paidDate) === day) String(a.rtNo).split(/\s*,\s*/).forEach((no) => add(no, a.ivNo, 'inv'));
+    if (String(a.taxId || '').replace(/\D/g, '') === tax && sameMoney(ar.num(a.preVat)) && ar.parseDate(a.paidDate) === day) String(a.rtNo).split(/\s*,\s*/).forEach((no) => add(no, a.ivNo, 'inv', a.company));
   }
   return out.slice(0, 5);
 }

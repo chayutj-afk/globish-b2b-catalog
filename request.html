@@ -9,6 +9,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500&family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/app.css">
 <style>
+.nowrap{white-space:nowrap}
+
 /* request page extras (shared look lives in /app.css) */
 [hidden]{display:none!important}
 .tab{display:none}.tab.on{display:block}
@@ -620,10 +622,19 @@ async function withLoading(text, fn, sub) {
   try { return await fn(); } finally { if (--LOADING <= 0) { LOADING = 0; $('ov-load').hidden = true; } }
 }
 // kind: false = QT, true = INV, 'rt' = receipt (its own status words and the earlier request's name).
-const dupTable = (m, kind) => `<table>${m.map((x) => `<tr><td class="mono">${esc(x.id)}${kind === 'rt' ? `<br><b style="font-family:inherit">${esc(rtNameOf(x))}</b>` : ''}</td><td>${esc(x.createdAt)}</td><td>${esc(x.by || '')}</td><td>${kind === 'rt' ? fmt(toNum(x.amount)) + ' · ' + st(RT_ST, x.status) : kind ? fmt(toNum(x.amount)) + ' · ' + st(IV_ST, x.status) : st(QT_ST, x.status)}${x.qtNo || x.ivNo ? ' · ' + esc(x.qtNo || x.ivNo) : ''}</td></tr>`).join('')}</table>`;
+const dupTable = (m, kind) => `<table>${m.map((x) => `<tr><td class="mono"><span class="nowrap">${esc(x.id)}</span>${kind === 'rt' ? rtNameLine(x) : ''}</td><td>${esc(x.createdAt)}</td><td>${esc(x.by || '')}</td><td>${kind === 'rt' ? fmt(toNum(x.amount)) + ' · ' + st(RT_ST, x.status) : kind ? fmt(toNum(x.amount)) + ' · ' + st(IV_ST, x.status) : st(QT_ST, x.status)}${x.qtNo || x.ivNo ? ' · ' + esc(x.qtNo || x.ivNo) : ''}</td></tr>`).join('')}</table>`;
 // The server's duplicate text names the customer just typed; the box names the earlier request instead (looked up in the receipts list).
-const rtNameOf = (x) => { const r = RTS.find((y) => (x.id && y.rtRequestId === x.id) || (x.rtNo && String(y.peakRtNo || '').toUpperCase() === String(x.rtNo).toUpperCase())); return (r && r.billName) || '—'; };
-async function rtDupLookup(list) { if (list.some((x) => rtNameOf(x) === '—')) { try { RTS = (await api('/api/invoice-requests?view=receipts')).requests || RTS; } catch {} } }
+// Name of the customer on an earlier receipt: from the server row, the receipt request, or the INV request it came from.
+const upk = (v) => String(v || '').trim().toUpperCase();
+const rtNameOf = (x) => {
+  if (x.name || x.billName || x.company) return x.name || x.billName || x.company;
+  const r = RTS.find((y) => (x.id && y.rtRequestId === x.id) || (x.rtNo && upk(y.peakRtNo) === upk(x.rtNo)));
+  if (r && r.billName) return r.billName;
+  const iv = x.ivNo && IVS.find((y) => upk(y.peakIvNo).split(/\s*,\s*/).includes(upk(x.ivNo)));
+  return (iv && iv.company) || '';
+};
+const rtNameLine = (x) => { const n = rtNameOf(x); return n ? `<br><b style="font-family:inherit;white-space:normal">${esc(n)}</b>` : ''; };
+async function rtDupLookup(list) { if (list.some((x) => !rtNameOf(x))) { try { const [a, b] = await Promise.all([api('/api/invoice-requests?view=receipts'), api('/api/invoice-requests')]); RTS = a.requests || RTS; IVS = b.requests || IVS; } catch {} } }
 const rtDupHead = (body, list, issued) => issued
   ? `ใบเสร็จของเลข ${esc(body.taxId)} ยอด ${fmt(toNum(body.price) - toNum(body.discount))} ชำระวันเดียวกันออกไปแล้ว`
   : `มีคำขอใบเสร็จของเลข ${esc(body.taxId)} ยอดหลังส่วนลดเดียวกันอยู่แล้ว ${list.length} ใบ`;
@@ -639,7 +650,7 @@ async function postChecked(url, body, kind) {
     // A receipt that is already out for the same customer, amount and payment date: name it.
     const again = d.issued && d.issued.length
       ? await ask({ kind: 'warn', title: '⚠️ ใบเสร็จนี้น่าจะออกไปแล้ว', ok: 'ยังต้องขอใบใหม่', cancel: 'ไม่ส่ง',
-        html: `<p>${kind === 'rt' ? rtDupHead(body, d.issued, true) : esc(d.error)}:</p><table>${d.issued.map((x) => `<tr><td class="mono"><b>${esc(x.rtNo)}</b>${kind === 'rt' ? `<br><b style="font-family:inherit">${esc(rtNameOf(x))}</b>` : ''}</td><td>${x.ivNo ? 'จาก ' + esc(x.ivNo) : ''}</td><td>ชำระ ${esc(x.paidDate)}</td><td>${fmt(toNum(x.amount))}</td></tr>`).join('')}</table>
+        html: `<p>${kind === 'rt' ? rtDupHead(body, d.issued, true) : esc(d.error)}:</p><table class="dup-issued">${d.issued.map((x) => `<tr><td class="mono"><b class="nowrap">${esc(x.rtNo)}</b>${x.ivNo ? `<br><span class="nowrap">จาก ${esc(x.ivNo)}</span>` : ''}${kind === 'rt' ? rtNameLine(x) : ''}</td><td>ชำระ <span class="nowrap">${esc(x.paidDate)}</span></td><td class="nowrap">${fmt(toNum(x.amount))}</td></tr>`).join('')}</table>
         <p style="margin-top:10px">ดูใบเสร็จได้ที่ <b>คำขอของฉัน › ใบเสร็จ</b> (หรือที่การ์ด INV) ไม่ต้องขอใหม่ กด <b>ไม่ส่ง</b><br>ถ้าเป็นเงินอีกก้อนที่ยอดและวันชำระตรงกันพอดี กด <b>ยังต้องขอใบใหม่</b> แล้วระบุในหมายเหตุว่าเป็นของ INV ใบไหน</p>` })
       : await ask({ kind: 'warn', title: '⚠️ เหมือนเคยส่งคำขอนี้ไปแล้ว', ok: 'ส่งซ้ำอีกใบ', cancel: 'ไม่ส่ง',
         html: `<p>${kind === 'rt' ? rtDupHead(body, d.matches || []) : esc(d.error)}:</p>${dupTable(d.matches || [], kind)}<p style="margin-top:10px">ถ้ากดซ้ำโดยไม่ตั้งใจ กด <b>ไม่ส่ง</b> ถ้าตั้งใจขอเพิ่ม (เช่น งวดใหม่ยอดเท่าเดิม) กด <b>ส่งซ้ำอีกใบ</b></p>` });

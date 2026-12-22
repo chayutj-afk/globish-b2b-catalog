@@ -77,7 +77,7 @@ const ORIGINAL = { no: 'not_needed', yes: 'requested', unknown: 'pending_decisio
 const MAX_INVOICES = 12;
 const bad = (m, status = 400) => Object.assign(new Error(m), { status });
 const text = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max);
-const { normEmails, emailsOk } = require('../lib/emails');
+const { normEmails, emailsOk, emailsMsg } = require('../lib/emails');
 const dmy = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
 const num = (v) => (v === '' || v === undefined || v === null ? '' : Number(String(v).replace(/,/g, '')));
 const money = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -133,7 +133,7 @@ function validate(b) {
   if (!r.poNeeded) throw bad('เลือกว่าลูกค้าต้องใช้ PO ในการวางบิลไหม');
   if (b.docs !== undefined && (!Array.isArray(b.docs) || b.docs.length > 2)) throw bad('แนบเอกสารบริษัทได้ไม่เกิน 2 ไฟล์');
   if (!r.financeContact) throw bad('ใส่ชื่อผู้ติดต่อฝ่ายการเงินของลูกค้า');
-  if (!emailsOk(r.financeEmail)) throw bad('ใส่อีเมลฝ่ายการเงินของลูกค้า');
+  if (!emailsOk(r.financeEmail)) throw bad(emailsMsg(r.financeEmail, 'ใส่อีเมลฝ่ายการเงินของลูกค้า'));
   if (!/\d{9,}/.test(r.financePhone.replace(/\D/g, ''))) throw bad('ใส่เบอร์โทรฝ่ายการเงินของลูกค้า');
 
   const list = Array.isArray(b.invoices) ? b.invoices : [];
@@ -1270,7 +1270,7 @@ async function arUpdate(req, res, user) {
       const ch = text(b.deliveryChannel, 20) || 'sales';
       if (!PAY_CHANNELS.includes(ch)) throw bad('เลือกช่องทางส่งใบเสร็จ');
       const email = normEmails(b.email), addr = text(b.deliveryAddress, 600);
-      if (needsEmail(ch) && !emailsOk(email)) throw bad('ใส่อีเมลลูกค้าสำหรับส่งใบเสร็จ');
+      if (needsEmail(ch) && !emailsOk(email)) throw bad(emailsMsg(email, 'ใส่อีเมลลูกค้าสำหรับส่งใบเสร็จ'));
       if (needsPost(ch) && !addr) throw bad('ใส่ที่อยู่ส่งใบเสร็จตัวจริง');
       delivery = { deliveryChannel: ch, email, deliveryAddress: addr, note: text(b.payNote, 500) };
     }
@@ -1328,7 +1328,7 @@ async function createPayNotice(req, res, user) {
   const ch = text(b.deliveryChannel, 20);
   if (!PAY_CHANNELS.includes(ch)) throw bad('เลือกช่องทางส่งใบเสร็จ');
   const email = normEmails(b.email), addr = text(b.deliveryAddress, 600);
-  if (needsEmail(ch) && !emailsOk(email)) throw bad('ใส่อีเมลลูกค้าสำหรับส่งใบเสร็จ');
+  if (needsEmail(ch) && !emailsOk(email)) throw bad(emailsMsg(email, 'ใส่อีเมลลูกค้าสำหรับส่งใบเสร็จ'));
   if (needsPost(ch) && !addr) throw bad('ใส่ที่อยู่ส่งใบเสร็จตัวจริง');
   const id = shortId('PAY');
   const slip = b.file ? await drive.upload(b.file, { kind: 'payment', docNo: ivNo, company: a.company, ref: id }) : '';
@@ -1490,7 +1490,7 @@ async function createReceipt(req, res, user) {
   if (!['0', '1', '2', '3', '5'].includes(r.whtRate)) throw bad('เลือกหัก ณ ที่จ่าย');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(r.paidDate)) throw bad('ใส่วันที่ลูกค้าชำระเงิน');
   if (!RT_CHANNEL[r.deliveryChannel]) throw bad('เลือกช่องทางส่งเอกสาร');
-  if (needsEmail(r.deliveryChannel) && !emailsOk(r.email)) throw bad('ใส่อีเมลลูกค้าสำหรับส่งเอกสาร');
+  if (needsEmail(r.deliveryChannel) && !emailsOk(r.email)) throw bad(emailsMsg(r.email, 'ใส่อีเมลลูกค้าสำหรับส่งเอกสาร'));
   if (needsPost(r.deliveryChannel) && !(r.deliveryAddress || r.address)) throw bad('ใส่ที่อยู่จัดส่ง');
   if (!['TH', 'EN'].includes(r.docLang)) throw bad('เลือกภาษาเอกสาร');
   const rows = await hub.readTable('ReceiptRequests');
@@ -1555,7 +1555,7 @@ async function rtFromInv(req, res, user) {
   const ch = text(b.deliveryChannel, 20);
   if (!RT_CHANNEL[ch]) throw bad('เลือกช่องทางส่งใบเสร็จ');
   const email = normEmails(b.email), addr = text(b.deliveryAddress, 600);
-  if (needsEmail(ch) && !emailsOk(email)) throw bad('ใส่อีเมลลูกค้า');
+  if (needsEmail(ch) && !emailsOk(email)) throw bad(emailsMsg(email, 'ใส่อีเมลลูกค้า'));
   if (needsPost(ch) && !addr) throw bad('ใส่ที่อยู่ส่งใบเสร็จตัวจริง');
   const iv = ivreqs.find((x) => x.ivRequestId === a.ivRequestId) || {};
   const at = hub.sheetDateTime(); const id = shortId('RTREQ');
@@ -1600,7 +1600,7 @@ async function rtMake(req, res, user) {
   const ch = text(b.deliveryChannel, 20);
   if (!RT_CHANNEL[ch]) throw bad('เลือกช่องทางส่งใบเสร็จ');
   const email = normEmails(b.email), addr = text(b.deliveryAddress, 600);
-  if (needsEmail(ch) && !emailsOk(email)) throw bad('ใส่อีเมลลูกค้า');
+  if (needsEmail(ch) && !emailsOk(email)) throw bad(emailsMsg(email, 'ใส่อีเมลลูกค้า'));
   if (needsPost(ch) && !addr) throw bad('ใส่ที่อยู่ส่งใบเสร็จตัวจริง');
 
   // Payment vs. the INV in PEAK: the customer pays the net, or the net less withholding tax.

@@ -241,7 +241,11 @@ table.sum tr.now td{background:var(--primary-soft)}
 <script>
 const $ = (id) => document.getElementById(id);
 // One or more customer emails, separated by comma / semicolon / space (same rule as lib/emails.js).
-const emailsOk = (v) => { const l = String(v || '').split(/[\s,;]+/).filter(Boolean); return l.length >= 1 && l.length <= 5 && l.every((e) => /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(e)); };
+// Customer email lists (same rules as lib/emails.js): cleaned to "a@x.com, b@y.com", duplicates removed, max 5.
+const normEmails = (v) => { const s = new Set(), o = []; for (const e of String(v || '').split(/[\s,;]+/).filter(Boolean)) { const k = e.toLowerCase(); if (!s.has(k)) { s.add(k); o.push(e); } } return o.join(', '); };
+const emailsWhy = (v) => { const l = normEmails(v).split(', ').filter(Boolean); if (!l.length) return ''; if (l.length > 5) return `ใส่ได้ไม่เกิน 5 อีเมล (ตอนนี้ ${l.length})`; const bad = l.filter((e) => !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(e)); return bad.length ? 'อีเมลไม่ถูกต้อง: ' + bad.slice(0, 3).join(', ') : ''; };
+const emailsOk = (v) => !!normEmails(v) && !emailsWhy(v);
+const emailsMsg = (v, base) => (emailsWhy(v) ? `${base} · ${emailsWhy(v)}` : base);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const fmt0 = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -772,7 +776,7 @@ function openPaid(iv) {
       }
       if (!paid && !hasRt) {
         Object.assign(body, { deliveryChannel: val('pd-ch'), email: val('pd-em'), deliveryAddress: val('pd-ad') });
-        if (/email/.test(body.deliveryChannel) && !emailsOk(body.email)) { err('ใส่อีเมลลูกค้าสำหรับส่งใบเสร็จ'); return false; }
+        if (/email/.test(body.deliveryChannel) && !emailsOk(body.email)) { err(emailsMsg(body.email, 'ใส่อีเมลลูกค้าสำหรับส่งใบเสร็จ')); return false; }
         if (/post/.test(body.deliveryChannel) && !body.deliveryAddress) { err('ใส่ที่อยู่ส่งใบเสร็จตัวจริง'); return false; }
       }
       const diff = Math.round((toNum(body.paidAmount) + fee - expNow) * 100) / 100;

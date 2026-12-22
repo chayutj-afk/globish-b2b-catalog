@@ -90,6 +90,7 @@
 .band-bar{display:flex;gap:4px;margin-top:10px;flex-wrap:wrap}
 .band-pill{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--gray-100);color:var(--gray-600);transition:all .2s}
 .band-pill.on{background:var(--primary);color:#fff}
+.band-note{font-size:11px;font-weight:400;color:var(--gray-500);white-space:nowrap}
 
 /* ── Catalog ── */
 .cat-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px}
@@ -545,7 +546,7 @@ code{font-size:11px;background:var(--panel-2);padding:2px 5px;border-radius:4px;
       <thead><tr>
         <th>Package ID</th><th>Product</th><th>Coach</th>
         <th>Qty / Duration</th><th>Supplement</th><th>หน่วยราคา</th>
-        <th>ราคา (10+ คน)</th><th>ราคา (30+ คน)</th><th>ราคาสูงสุด</th>
+        <th>ราคา/หน่วย ที่ 10 คน</th><th>ราคา/หน่วย ที่ 30 คน</th><th>ราคาต่ำสุด (ช่วงสุดท้าย)</th>
       </tr></thead>
       <tbody id="cat-tbody"></tbody>
     </table>
@@ -975,6 +976,14 @@ function getActiveBandIdx(pkg, n) {
   for (let i = 0; i < bands.length; i++) { if (n >= bands[i]) idx = i; }
   return idx;
 }
+// Label of the pricing band that n falls in, e.g. "5–10 คน" or "501+ คน" (labels only, prices stay in getPrice).
+function bandRangeLabel(bands, i) {
+  return i < bands.length - 1 ? `${bands[i]}–${bands[i + 1] - 1} คน` : `${bands[i]}+ คน`;
+}
+function getBandLabel(pkg, n) {
+  const bands = pkg.band === 'b' ? BB : BS;
+  return bandRangeLabel(bands, getActiveBandIdx(pkg, n));
+}
 function getPkgFormat(pkg) {
   // Returns 'onsite' | 'hybrid' | 'online' based on package supp/keyHS
   if (!pkg) return 'online';
@@ -1271,7 +1280,7 @@ function renderBandBar(pkg, n) {
   const active = getActiveBandIdx(pkg, n);
   document.getElementById('band-bar').innerHTML =
     bands.map((b, i) =>
-      `<span class="band-pill ${i === active ? 'on' : ''}">${b}+</span>`
+      `<span class="band-pill ${i === active ? 'on' : ''}">${bandRangeLabel(bands, i)} · ${fmt(pkg.p[i])}</span>`
     ).join('');
 }
 
@@ -1346,7 +1355,7 @@ function renderResult(d) {
       <div class="res-price">${fmt(pkg.hero === 'Workshop' ? total / numClasses : pp)}</div>
       <div class="res-unit">${isPerClass
         ? `ผู้เข้าร่วมต่อคลาส ${attendees(pkg)}`
-        : `สำหรับผู้เรียน ${n}+ คน`}</div>
+        : `ราคาช่วง ${getBandLabel(pkg, n)}${n < (pkg.band === 'b' ? BB : BS)[0] ? ' (ต่ำกว่าขั้นต่ำ ใช้ราคาช่วงแรก)' : ''}`}</div>
       <hr class="res-hr">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
         <div>
@@ -1434,9 +1443,9 @@ function renderCatalog() {
       <td>${p.qty>1?`<span class="tag">${p.qty} cls</span>`:''}${p.dur?`<span class="tag">${p.dur}mo</span>`:''}</td>
       <td style="color:var(--gray-600)">${p.supp}</td>
       <td>${unitBadge}</td>
-      <td class="price-val">${fmt(p10)}</td>
-      <td class="price-val">${fmt(p30)}</td>
-      <td style="color:var(--gray-500)">${fmt(pMax)}</td>
+      <td class="price-val">${fmt(p10)}<div class="band-note">ช่วง ${getBandLabel(p, 10)}</div></td>
+      <td class="price-val">${fmt(p30)}<div class="band-note">ช่วง ${getBandLabel(p, 30)}</div></td>
+      <td style="color:var(--gray-500)">${fmt(pMax)}<div class="band-note">${bandRangeLabel(bands, bands.length - 1)}</div></td>
     </tr>`;
   }).join('') || `<tr><td colspan="9" style="text-align:center;padding:28px;color:var(--gray-500)">ไม่พบข้อมูล</td></tr>`;
 }

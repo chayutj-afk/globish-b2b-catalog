@@ -2,6 +2,17 @@
 
 ขอเอกสาร QT / INV สำหรับทุกกลุ่มลูกค้า (B2B, B2E, B2S, Others) และ B2B Standard Catalog (คำนวณราคา, Key H.S.)
 
+## ข้อมูลอยู่ที่ไหน (Google Sheet หรือ Neon)
+
+- ปัจจุบัน production เก็บข้อมูลใน Google Sheet "Revenue Hub" (`HUB_SHEET_ID`) ตั้งแต่ 14/12/2026 ใช้ไฟล์ `1UAFkqbqxMcWw4dT-…` (ไฟล์เดิม `1t_nm…` อ่านผ่าน API ไม่ได้ เลิกใช้แล้ว)
+- โหมดฐานข้อมูล `HUB_MODE=pg` (Neon Postgres, `DATABASE_URL` มาจาก integration ใน Vercel): ทุก call ใน `lib/hub.js` ทำงานเหมือนเดิมแต่อ่าน/เขียน Postgres (`lib/db.js`, `lib/hubpg.js`) เลขแถวตรงกับชีต
+  - ชีตเป็นสำเนาสำรอง แอปเขียนตามให้ในเบื้องหลัง (`HUB_SHADOW=off` = ไม่เขียน ใช้กับ Preview และเทสต์) แท็บที่เขียนตามไม่สำเร็จจะถูกซ่อมทั้งแท็บโดย cron วันละครั้ง หรือปุ่ม "🔧 ซ่อมสำเนาในชีต" (admin) บนแผงสุขภาพข้อมูลหน้าแรก
+  - แท็บตั้งค่าที่ฝ่ายบัญชีแก้ในชีต (Products, Components, Lists, DescTemplates) ดึงเข้าแอปด้วยปุ่ม "⬇ ดึงค่าตั้งค่าจากชีต" (admin + บัญชี) หรือ cron วันละครั้ง ถ้าแท็บในชีตหายไปเกินครึ่งจะไม่ดึง
+  - ย้ายครั้งเดียว: `PATCH /api/users { action: 'db_import' }` (เฉพาะ `OWNER_EMAILS`, ขณะแอปยังเป็นโหมดชีต, ไม่ทับข้อมูลถ้าไม่ส่ง force) แล้วตั้ง `HUB_MODE=pg` และ redeploy; ดูจำนวนแถวด้วย `db_status`
+  - ทดสอบในเครื่องบน Postgres: `test/e2e/start-pg.sh` (PGlite) แล้วรันชุดเดิมด้วย `E2E_DB=pg node test/e2e/api.cjs`
+
+Vercel แผน Hobby ให้ deploy ได้ไม่เกิน 12 serverless functions (ไฟล์ใน `api/`): ฟีเจอร์ใหม่ให้เพิ่มเป็น `?view=` หรือ `action` ในไฟล์เดิม ไม่เพิ่มไฟล์ใหม่ใน `api/`
+
 ## หน้า
 
 - `/` เมนูหลังเข้าสู่ระบบ: "ขอเอกสาร" หรือ "B2B Catalog" (ทีมที่ไม่ใช้ Catalog เช่น telesales B2E ไม่ต้องเข้า Catalog)

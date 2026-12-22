@@ -7,7 +7,7 @@ const path = require('path');
 const fs = require('fs');
 
 function fresh(mode) {
-  for (const k of Object.keys(require.cache)) if (/lib[\\/]core[\\/](hub|hubpg|db)\.js$/.test(k)) delete require.cache[k];
+  for (const k of Object.keys(require.cache)) if (/lib[\\/](hub|hubpg|db)\.js$/.test(k)) delete require.cache[k];
   process.env.HUB_MODE = mode;
   process.env.DB_DRIVER = 'pglite';
   process.env.HUB_SHADOW = 'off';

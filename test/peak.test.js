@@ -103,3 +103,20 @@ test('PEAK_MODE off sends nothing', async () => {
   await assert.rejects(peak.getQuotation('q1'), /PEAK_MODE = off/);
   process.env.PEAK_MODE = 'uat';
 });
+
+test('findQuotationByReference: exact reference only, skips voided and given-up QTs, a failed read throws', async () => {
+  peak._test.reset();
+  const qs = [
+    { id: 'a', code: 'QO-1', reference: 'REQ-10', status: 'Draft' },
+    { id: 'b', code: 'QO-2', reference: 'REQ-1', status: 'Void', isVoid: 1 },
+    { id: 'c', code: 'QO-3', reference: 'REQ-1', status: 'Draft' },
+    { id: 'd', code: 'QO-4', reference: 'REQ-1', status: 'Draft' },
+  ];
+  const calls = fakePeak([tokenOk, () => [200, { PeakQuotations: { resCode: '200', quotations: qs } }]]);
+  assert.equal((await peak.findQuotationByReference('REQ-1', 'QO-3|c')).id, 'd');
+  assert.match(calls[1].url, /reference=REQ-1/);
+  fakePeak([() => [200, { PeakQuotations: { resCode: '200', quotations: qs.slice(0, 2) } }]]);
+  assert.equal(await peak.findQuotationByReference('REQ-1'), null);
+  fakePeak([() => [500, { error: 'x' }], () => [500, { error: 'x' }], () => [500, { error: 'x' }]]);
+  await assert.rejects(peak.findQuotationByReference('REQ-1'));
+});

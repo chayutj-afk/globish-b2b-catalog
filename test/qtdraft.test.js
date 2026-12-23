@@ -8,6 +8,7 @@ function stub(over = {}) {
   const calls = { create: [], classify: [] };
   Object.assign(peak, {
     findContacts: async () => [{ id: 'c1', code: 'C14889', taxNumber: '1999999990011', branchCode: '00000' }],
+    findQuotationByReference: async () => null,
     createQuotationDraft: async (body) => { calls.create.push(body); return { id: 'q1', code: 'QO-1' }; },
     getQuotation: async () => ({ id: 'q1', preTaxAmount: 16728.97, netAmount: 17900, documentLink: 'https://doc.peakaccount.com/x', products: [{ productId: 'p1', productCode: '5136', accountCode: '410235' }] }),
     getService: async () => ({ sellAccount: '410235' }),
@@ -144,4 +145,41 @@ test('amountProblem compares the QT with the request totals', () => {
   const b2b = { ...row, segment: 'B2B', vatMode: 'excl', totalPreVat: '16,000' };
   assert.equal(qtdraft.amountProblem({ preTaxAmount: 16000, netAmount: 17120 }, b2b), '');
   assert.match(qtdraft.amountProblem({ preTaxAmount: 15000, netAmount: 16050 }, b2b), /15000/);
+});
+
+test('create unanswered (slow / 5xx / no document) → qt_error asking to check PEAK; a 4xx or 429 is passed on', async () => {
+  for (const err of [Object.assign(new Error('PEAK ตอบช้าเกินไป (เกิน 12 วินาที)'), { slow: true }), new Error('PEAK 502: bad gateway'), new Error('PEAK ไม่ส่งเอกสารที่สร้างกลับมา'), new Error('fetch failed')]) {
+    stub({ createQuotationDraft: async () => { throw err; } });
+    const r = await qtdraft.createForRequest(row, lines, users);
+    assert.equal(r.fields.status, 'qt_error', err.message);
+    assert.match(r.fields.peakNote, /อาจสร้างไปแล้ว/);
+  }
+  stub({ createQuotationDraft: async () => { throw new Error('PEAK 400: bad body'); } });
+  await assert.rejects(qtdraft.createForRequest(row, lines, users), /PEAK 400/);
+  stub({ createQuotationDraft: async () => { throw Object.assign(new Error('PEAK 429'), { rateLimited: true }); } });
+  await assert.rejects(qtdraft.createForRequest(row, lines, users), /429/);
+});
+
+test('a QT for this request already in PEAK → used, no second Draft', async () => {
+  const calls = stub({ findQuotationByReference: async (ref) => (ref === 'REQ-1' ? { id: 'q1', code: 'QO-1', reference: 'REQ-1', status: 'Draft' } : null) });
+  const r = await qtdraft.createForRequest(row, lines, users);
+  assert.equal(calls.create.length, 0);
+  assert.equal(r.fields.status, 'qt_draft');
+  assert.equal(r.fields.peakQtId, 'q1');
+  assert.match(r.fields.peakNote, /อยู่แล้ว/);
+});
+
+test('lookup skips QTs the request already voided; a QT found approved in PEAK → qt_approved with PEAK totals', async () => {
+  let skipSeen = null;
+  const calls = stub({ findQuotationByReference: async (ref, skip) => { skipSeen = skip; return null; } });
+  await qtdraft.createForRequest({ ...row, voidedQts: 'QO-OLD|qOld' }, lines, users);
+  assert.equal(skipSeen, 'QO-OLD|qOld');
+  assert.equal(calls.create.length, 1);
+  const q9 = { id: 'q9', code: 'QO-9', status: 'Approve', preTaxAmount: 15887.85, netAmount: 17000, products: [] };
+  const c2 = stub({ findQuotationByReference: async () => q9, getQuotation: async (id) => (id === 'q9' ? q9 : null) });
+  const r = await qtdraft.createForRequest(row, lines, users);
+  assert.equal(c2.create.length, 0);
+  assert.equal(r.fields.status, 'qt_approved');
+  assert.equal(r.fields.peakQtId, 'q9');
+  assert.equal(r.fields.totalInclVat, 17000);
 });

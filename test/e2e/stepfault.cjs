@@ -26,9 +26,9 @@ module.exports = function install(fault, trace) {
       return out;
     };
   }
-  dt.after = async (event, include) => {
+  dt.after = async (...a) => {
     if (dt.LIMIT) dt.LIMIT.refresh = fault().cap || realCap;
     trace('after start');
-    try { return await step.run(true, () => after(event, include)); } finally { trace('after end'); }
+    try { return await step.run(true, () => after(...a)); } finally { trace('after end'); }
   };
 };

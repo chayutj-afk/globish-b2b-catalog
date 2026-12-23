@@ -556,7 +556,7 @@ async function update(req, res, user) {
 // follow-up. Used by accounting's "อนุมัติ" and by the PEAK webhook (INV approved in PEAK).
 //   opts.checked: the row came from the page (status/updatedAt guard); the webhook writes directly.
 //   opts.saved: called once the INV is saved, before Sales are told (the caller's SyncLog line).
-//   opts.due: the caller refreshes the deal types itself, given (event, [INV id]).
+//   opts.due: the caller refreshes the deal types itself, given (event, [INV id], [AR row]) as dealtype.after() takes them.
 // Live PEAK only: put the file on the PEAK document too, so accounting sees it there (POST insertfile).
 // Never blocks the action: a failure goes to SyncLog + chat for accounting to attach by hand.
 async function attachToPeak(kind, transactionId, file, label) { // kind: quotation | invoice | receipt
@@ -596,19 +596,22 @@ async function issueInv(row, { ivNo, link, issueDate, note, peakIvId }, opts = {
     const q0 = dup.requestId && requests.find((x) => x.requestId === dup.requestId);
     if (q0 && n0(q0.openingInvoiced) > 0) await hub.updateRow('Requests', q0._row, { openingInvoiced: Math.max(0, round2(n0(q0.openingInvoiced) - n0(dup.preVat))) || '' });
   }
+  const request = requests.find((x) => x.requestId === row.requestId);
+  let inv = dup;
   if (!dup) {
-    const request = requests.find((x) => x.requestId === row.requestId);
     const ls = lines.filter((x) => x.requestId === row.requestId);
     const a = ar.rowFromRequest(row, { request, lines: ls, users, issueDate, ivNo, peakDocLink: link, productGroups: groups });
     if (peakIvId) a.peakIvId = peakIvId;
     await hub.appendRows('Invoices', [a]);
+    inv = a;
   }
   if (opts.saved) await opts.saved();
   if (row.status !== 'iv_issued') await notify.chat(`✅ INV ${ivNo} ออกแล้ว · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'inv', q: ivNo })}`).catch(() => {});
   // B2B deal type from PEAK history (lib/dealtype.js): last, after the INV is saved, logged and announced, and never
   // failing it. Out of time, only the deal type is missing: the next run fills it (or the recompute, see missed()).
-  if (opts.due) opts.due('approve', [peakIvId || ivNo]);
-  else await require('../lib/dealtype').after('approve', [peakIvId || ivNo]);
+  const step = ['approve', [peakIvId || ivNo], [{ ...inv, opportunityId: (request && request.opportunityId) || '' }]];
+  if (opts.due) opts.due(...step);
+  else await require('../lib/dealtype').after(...step);
 }
 
 // ---------------------------------------------------------------- AR (debt follow-up)
@@ -806,8 +809,8 @@ async function salesFix(req, res, user) {
   const b = req.body || {}, kind = text(b.kind, 20), note = text(b.note, 300), at = hub.sheetDateTime(), who = user.name || user.email;
   const upNo = (v) => String(v || '').trim().toUpperCase();
   const live = () => { if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503); };
-  // dealTypeDue: why the deal types are to be refreshed, after the log and before the answer.
-  const done = async (ref, detail, extra = {}, dealTypeDue = '') => { await hub.log('catalog', 'sales_fix', ref, `${user.email} · ${kind} · ${detail}`); if (dealTypeDue) await require('../lib/dealtype').after(dealTypeDue); res.status(200).json({ ok: true, kind, ...extra }); };
+  // step: what dealtype.after() is to be called with, after the log and before the answer.
+  const done = async (ref, detail, extra = {}, step = null) => { await hub.log('catalog', 'sales_fix', ref, `${user.email} · ${kind} · ${detail}`); if (step) await require('../lib/dealtype').after(...step); res.status(200).json({ ok: true, kind, ...extra }); };
 
   if (kind === 'qt_review') {
     const qtNo = upNo(b.qtNo), as = b.as === 'open' || b.as === 'lost' ? b.as : '';
@@ -854,7 +857,7 @@ async function salesFix(req, res, user) {
     if (r && !['rejected', 'iv_void'].includes(r.status)) await hub.updateRow('InvoiceRequests', r._row, { status: 'iv_void', accountNote: `INV ถูก void ใน PEAK (ตรวจจากหน้าตรวจข้อมูล) — ${who}`, updatedAt: at });
     await hub.log('catalog', 'sales_fix', ivNo, `${user.email} · ${kind} · AR book → Cancelled`);
     // The deal type last: everything above, the log too, is saved by now.
-    await require('../lib/dealtype').after('void');
+    await require('../lib/dealtype').after('void', [], [a]);
     return res.status(200).json({ ok: true, kind });
   }
   if (!p) throw bad(`ไม่พบ ${ivNo} ในรายงานใบแจ้งหนี้ที่อัปโหลด`, 404);
@@ -904,14 +907,16 @@ async function salesFix(req, res, user) {
     const issue = ar.parseDate(p.issueDate), due = ar.parseDate(p.dueDate), term = issue !== null && due !== null ? Math.max(0, Math.round((due - issue) / 86400e3)) : 30;
     // Seller and customer group from the QT's request when the app knows it; otherwise the group is estimated.
     const req0 = p.qtNo && upNo(p.qtNo) !== 'NONE' ? (await hub.readTable('Requests')).find((x) => upNo(x.peakQtNo) === upNo(p.qtNo)) : null;
-    await hub.appendRows('Invoices', [{ ivNo, issueDate: p.issueDate, segment: (req0 && req0.segment) || sp.guessSeg(p), salesEmail: (req0 && req0.requestedBy) || '', salesName: (req0 && req0.salesName) || '',
+    let inv = { ivNo, issueDate: p.issueDate, segment: (req0 && req0.segment) || sp.guessSeg(p), salesEmail: (req0 && req0.requestedBy) || '', salesName: (req0 && req0.salesName) || '',
       company: p.company, taxId: p.taxId, qtNo: p.qtNo && upNo(p.qtNo) !== 'NONE' ? upNo(p.qtNo) : '', requestId: (req0 && req0.requestId) || '', preVat: ar.num(p.preVat), creditTermDays: term, whtRate: '0',
       docStatus: 'Active', commitDate: p.dueDate || p.issueDate, source: 'peak-report', peakIvId: iv.id, peakDocLink: iv.documentLink || '',
-      note: `นำเข้าจากรายงาน PEAK ที่หน้าตรวจข้อมูล (${at}) — ${who}${note ? ' · ' + note : ''}` }]);
+      note: `นำเข้าจากรายงาน PEAK ที่หน้าตรวจข้อมูล (${at}) — ${who}${note ? ' · ' + note : ''}` };
+    await hub.appendRows('Invoices', [inv]);
     // Payment, withholding tax, seller and customer group as PEAK has them.
-    let changes = [], dealTypeDue = '';
-    try { const out = await refreshFromPeak(ivNo, { dealType: false }); changes = out.changes || []; dealTypeDue = out.dealTypeDue; } catch (e) { changes = ['อ่านรายละเอียดจาก PEAK ไม่ได้ กด "อัปเดตจาก PEAK" ที่หน้าติดตามหนี้อีกครั้ง']; }
-    return done(ivNo, `added to the AR book · ${changes.join(', ') || 'no change'}`, { changes }, dealTypeDue);
+    let changes = [];
+    try { const out = await refreshFromPeak(ivNo, { dealType: false }); changes = out.changes || []; inv = out.inv || inv; } catch (e) { changes = ['อ่านรายละเอียดจาก PEAK ไม่ได้ กด "อัปเดตจาก PEAK" ที่หน้าติดตามหนี้อีกครั้ง']; }
+    // An INV new to the book gets its first type now, as an approved one does, whether or not PEAK's figures differ.
+    return done(ivNo, `added to the AR book · ${changes.join(', ') || 'no change'}`, { changes }, ['import', [iv.id || ivNo], [inv]]);
   }
   if (kind === 'void_peak') {
     if (!note) throw bad('ใส่เหตุผลที่ void');
@@ -1054,7 +1059,7 @@ async function arOwner(req, res, user) {
 // "↻ อัปเดตจาก PEAK" on an AR row: read the INV (and its receipt) as they now are in PEAK and apply
 // edits / voids / classification, the same as the webhook does. For when the webhook missed something.
 // Read one INV (and its receipt) as they now are in PEAK and bring the AR row in line. Returns { changes, status }.
-// dealType: false = the caller refreshes the deal types itself (dealTypeDue says why), after its own remaining writes.
+// dealType: false = the caller refreshes the deal types itself (dealTypeDue says why, inv which INV), after its own remaining writes.
 async function refreshFromPeak(ivNo, { dealType = true } = {}) {
   const peak = require('../lib/peak');
   const row = (await hub.readTable('Invoices')).find((x) => x.ivNo === ivNo);
@@ -1089,9 +1094,9 @@ async function refreshFromPeak(ivNo, { dealType = true } = {}) {
   }
   // The deal type last, after the receipt is brought in line too. An INV issued again counts as a purchase again, even
   // when its number, date and amount are the same (syncInvoice then sees no change).
-  const dealTypeDue = reissued ? 'reissue' : (a && a.dealTypeDue) || '';
-  if (dealType && dealTypeDue) await require('../lib/dealtype').after(dealTypeDue);
-  return { changes, status: iv.status || '', ...(dealType ? {} : { dealTypeDue }) };
+  const dealTypeDue = reissued ? 'reissue' : (a && a.dealTypeDue) || '', inv = (a && a.inv) || row;
+  if (dealType && dealTypeDue) await require('../lib/dealtype').after(dealTypeDue, [], [inv]);
+  return { changes, status: iv.status || '', ...(dealType ? {} : { dealTypeDue, inv }) };
 }
 
 // "↻ อัปเดตจาก PEAK" on an AR row: applies edits / voids / classification, the same as the webhook does.
@@ -1099,9 +1104,9 @@ async function arRefresh(req, res, user) {
   if (!isOp(user) && !can(user, 'approve')) throw bad('ไม่มีสิทธิ์', 403);
   if (require('../lib/peak').mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503);
   const ivNo = text((req.body || {}).ivNo, 40);
-  const { dealTypeDue, ...out } = await refreshFromPeak(ivNo, { dealType: false });
+  const { dealTypeDue, inv, ...out } = await refreshFromPeak(ivNo, { dealType: false });
   await hub.log('catalog', 'ar_refresh', ivNo, `${user.email} · ${out.changes.join(', ') || 'no change'}`);
-  if (dealTypeDue) await require('../lib/dealtype').after(dealTypeDue);
+  if (dealTypeDue) await require('../lib/dealtype').after(dealTypeDue, [], [inv]);
   res.status(200).json({ ok: true, ...out });
 }
 
@@ -1336,7 +1341,7 @@ async function arUpdate(req, res, user) {
       await attachToPeak('invoice', row.peakIvId, b.file, `PAYMENT_${row.ivNo}`);
     }
     // Cancelled / back to Active by accounting: the customer's deal types follow (last, never failing the edit).
-    if ('docStatus' in f && f.docStatus !== row.docStatus) await require('../lib/dealtype').after('void');
+    if ('docStatus' in f && f.docStatus !== row.docStatus) await require('../lib/dealtype').after('void', [], [row]);
     return res.status(200).json({ ok: true });
   }
   throw bad('คำสั่งไม่ถูกต้อง');
@@ -1864,7 +1869,7 @@ async function updateEdit(req, res, user) {
   if (!row) throw bad('ไม่พบคำขอนี้', 404);
   if (row.status !== 'new') throw bad(`คำขอนี้ ${row.status === 'done' ? 'แก้แล้ว' : 'ถูกตีกลับ'} รีเฟรชหน้า`, 409);
   const note = text(b.note, 500); const at = hub.sheetDateTime(); const who = user.name || user.email;
-  let dealTypeDue = '';
+  let step = null; // what dealtype.after() is to be called with
   if (b.action === 'edit_reject' && !note) throw bad('ใส่เหตุผลที่ตีกลับ');
   // Older receipt edit requests can only be closed (rejected), never applied.
   if (b.action === 'edit_done' && row.docType === 'RT') throw bad('ใบเสร็จแก้ไม่ได้ ตีกลับคำขอนี้แทน', 409);
@@ -1929,7 +1934,7 @@ async function updateEdit(req, res, user) {
           // Same number kept: accounting may have voided the INV and issued it again (new customer branch,
           // address…), which gives the document a new id and link in PEAK. Bring the row in line right away.
           if (!(newNo && newNo !== row.docNo) && !newLink && require('../lib/peak').mode() !== 'off') {
-            try { const out = await refreshFromPeak(g.ivNo || a.ivNo, { dealType: false }); dealTypeDue = out.dealTypeDue; if (out.changes.length) await hub.log('catalog', 'edit_refresh', a.ivNo, out.changes.join(', ')); } catch (e) { await hub.log('catalog', 'edit_refresh_failed', a.ivNo, e.message).catch(() => {}); }
+            try { const out = await refreshFromPeak(g.ivNo || a.ivNo, { dealType: false }); if (out.dealTypeDue) step = [out.dealTypeDue, [], [out.inv]]; if (out.changes.length) await hub.log('catalog', 'edit_refresh', a.ivNo, out.changes.join(', ')); } catch (e) { await hub.log('catalog', 'edit_refresh_failed', a.ivNo, e.message).catch(() => {}); }
           }
         }
       }
@@ -1946,7 +1951,7 @@ async function updateEdit(req, res, user) {
   await hub.writeChecked('EditRequests', 'editId', row, { status: b.action === 'edit_done' ? 'done' : 'rejected', accountNote: note, newDocNo: newNo, doneBy: who, updatedAt: at });
   await hub.log('catalog', b.action, row.editId, `${user.email} · ${row.docNo}`);
   await notify.chat(b.action === 'edit_done' ? `✅ แก้ ${row.docType} ${row.docNo}${newNo ? ' → ' + newNo : ''} แล้ว · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}` : `↩️ ไม่แก้ ${row.docType} ${row.docNo} · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}\nเหตุผล: ${notify.why(note)}`);
-  if (dealTypeDue) await require('../lib/dealtype').after(dealTypeDue);
+  if (step) await require('../lib/dealtype').after(...step);
   res.status(200).json({ ok: true });
 }
 
@@ -1977,7 +1982,7 @@ async function editReplaced(res, user, row, by, note, at, who) {
   if (a) await hub.updateRow('Invoices', a._row, { docStatus: by ? 'Replaced' : 'Cancelled', note: [a.note, mark].filter(Boolean).join(' · ').slice(0, 500) });
   // The customer's later deals no longer count this INV. Called last, after everything is saved and announced, and never
   // failing the request; not left to the void webhook, which finds nothing to change once the row is cancelled here.
-  const dealTypes = () => (a ? require('../lib/dealtype').after('void') : null);
+  const dealTypes = () => (a ? require('../lib/dealtype').after('void', [], [a]) : null);
   const r = (await hub.readTable('InvoiceRequests')).find((x) => x.ivRequestId === (row.refId || (a && a.ivRequestId)));
   if (r) await hub.updateRow('InvoiceRequests', r._row, { status: 'iv_void', accountNote: mark, updatedAt: at });
   if (!by) {

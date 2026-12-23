@@ -67,6 +67,10 @@ Vercel แผน Hobby ให้ deploy ได้ไม่เกิน 12 server
   - `lib/peak.js` สร้างเอกสารได้เฉพาะ **Draft** (QT และ INV จาก QT) ไม่มีคำสั่งอนุมัติ / void / สร้างผู้ติดต่อ ถ้าไม่ส่ง status PEAK จะอนุมัติให้ทันที โค้ดจึงบังคับ Draft ทุกครั้ง
   - โควตา API Own-Use 1,000 รายการ/เดือน ใช้ร่วมกันทั้งบัญชี PEAK (รวมแอปเดิม) ฟอร์มค้นข้อมูลจาก PeakContacts / PEAK Services ในชีต และเรียก PEAK เฉพาะตอนสร้างเอกสาร
 - `GCHAT_WEBHOOK_URL` (ไม่บังคับ) incoming webhook ของ Space ฝ่ายบัญชีใน Google Chat
+- ประเภทดีล B2B (REQ v3): `DEALTYPE_SEGMENTS` (ค่าเริ่ม `B2B`) กลุ่มที่คำนวณ, `DEALTYPE_LOCK_BEFORE` (YYYY-MM, ค่าเริ่มปิด) ไม่คำนวณใหม่อัตโนมัติสำหรับ INV ก่อนเดือนนั้น, `REVENUE_EXPORT_KEY` (≥ 24 ตัวอักษร) คีย์ของ HR Desk สำหรับ `GET /api/invoice-requests?view=revenue&month=YYYY-MM` (header `x-export-key`, อ่านอย่างเดียว)
+  - ดึงประวัติ PEAK: `PATCH /api/users { action: 'db_peak_history', from, to, dryRun }` (เฉพาะ `OWNER_EMAILS`, ครั้งละ ≤ 31 วัน, ตั้งแต่ 2024-07-01, อ่าน PEAK อย่างเดียว แต่ใช้โควตา API: 1 ครั้งต่อ 10 เอกสาร + 1 ครั้งต่อผู้ติดต่อที่ไม่มีเลขภาษี) ตรวจด้วย `db_history_coverage`
+  - คำนวณใหม่ H2: `db_dealtype_recompute { from, to, dryRun }` (เฉพาะ `OWNER_EMAILS`, dry run เป็นค่าเริ่ม, ค่าเดิมเก็บใน `dealTypeManual`)
+  - ก่อนใช้กับชีตจริง ต้องเพิ่มหัวคอลัมน์ Invoices BC–BJ และแท็บ `PeakHistory` ตาม `lib/headers.js`
 
 ## ทดสอบในเครื่อง
 

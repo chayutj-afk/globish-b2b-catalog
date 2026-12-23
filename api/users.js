@@ -78,6 +78,26 @@ async function dbAction(me, b) {
     if (!/^REQ-[0-9A-Z-]+$/i.test(ref)) throw Object.assign(new Error('เลขคำขอไม่ถูกต้อง'), { status: 400 });
     return { probe: await require('../lib/peak').probeQuotationReference(ref) };
   }
+  // B2B deal type (REQ v3). Owners only: the PEAK pull reads real PEAK (read-only) and writes PeakHistory; the
+  // recompute rewrites deal types on Invoices (dryRun unless dryRun: false is sent).
+  if (b.action === 'db_history_coverage') return { coverage: await require('../lib/peakhistory').coverage() };
+  if (b.action === 'db_peak_history' || b.action === 'db_dealtype_recompute') {
+    const owners = String(process.env.OWNER_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+    if (!owners.includes(String(me.email).toLowerCase())) deny('เฉพาะเจ้าของระบบ (OWNER_EMAILS)');
+    const day = (v) => String(v || '').trim().slice(0, 10);
+    if (b.action === 'db_peak_history') {
+      const out = await require('../lib/peakhistory').pull(day(b.from), day(b.to), { dryRun: b.dryRun === true });
+      return { history: out };
+    }
+    const dealtype = require('../lib/dealtype');
+    const from = dealtype.dayMs(day(b.from) || '2026-07-01'), to = dealtype.dayMs(day(b.to) || '2026-12-31');
+    if (from === null || to === null || from > to) throw Object.assign(new Error('ช่วงวันที่ไม่ถูกต้อง'), { status: 400 });
+    const dryRun = b.dryRun !== false;
+    const out = await dealtype.refresh({ range: { from, to }, dryRun });
+    if (!dryRun) await hub.log('dealtype', 'recompute', `${day(b.from)}..${day(b.to)}`, `${me.email} · ${out.changed} rows`);
+    const left = (await hub.readTable('Invoices')).filter((r) => { const ms = dealtype.dayMs(r.issueDate); return r.ivNo && dealtype.applies(r.segment) && ms !== null && ms >= from && ms <= to && !r.dealTypeBasis; }).length;
+    return { recompute: { dryRun, changed: out.changed, changes: out.changes.slice(0, 500), withoutComputed: dryRun ? undefined : left } };
+  }
   throw Object.assign(new Error('คำสั่งไม่ถูกต้อง'), { status: 400 });
 }
 

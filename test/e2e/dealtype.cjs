@@ -1,0 +1,97 @@
+// B2B deal type (REQ v3) through the running app: PEAK history pull (fake PEAK), QT preview, H2 recompute (S6),
+// void recompute, Tax ID hygiene on AR (S5) and the monthly drill-down export (S7).
+// Fresh server first:  test/e2e/start.sh && node test/e2e/dealtype.cjs   (pg: start-pg.sh, E2E_DB=pg)
+const { call, ok, db, peak, setPeak, done } = require('./lib.cjs');
+const BEE = 'bee@globish.co.th', ACCT = 'acct@globish.co.th', ADMIN = 'admin@globish.co.th', BENZ = 'benz@globish.co.th';
+const KEY = 'e2e-revenue-export-key-0123456789';
+const T = '0105540000033'; // seed: B2B INVs 01/05/2025, 05/09/2026, 20/10/2026, 02/11/2026 and one B2C INV 09/08/2026
+const X = '0105569000019'; // a tax ID only the PEAK history pull brings in
+const dbp = (action, o = {}) => call(ADMIN, 'PATCH', '/api/users', { action, ...o });
+const ar = (no) => db().Invoices.find((r) => r.ivNo === no);
+const pv = (tax, seg = 'B2B', who = BEE) => call(who, 'GET', `/api/requests?view=dealtype&taxId=${tax}&segment=${seg}`);
+const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenue&month=' + month, null, hdr);
+
+(async () => {
+  let s, j;
+  console.log('── D1. QT form preview (read only)');
+  [s, j] = await pv(T); ok(s === 200 && j.applies && j.dealType === 'Recurring/Expansion' && j.basis === 'within-2y' && j.priorIssueDate === '02/11/2026' && !j.priorIvNo, 'known tax ID → Recurring/Expansion, date of its latest INV; Sales do not get the INV number ' + JSON.stringify(j));
+  [s, j] = await pv(T, 'B2B', ACCT); ok(s === 200 && j.priorIvNo === 'IV-20261100001', 'accounting gets the prior INV number ' + JSON.stringify(j));
+  [s, j] = await pv(X); ok(s === 200 && j.dealType === 'New Logo' && j.basis === 'new-taxid', 'unknown tax ID → New Logo ' + JSON.stringify(j));
+  [s, j] = await pv('12345'); ok(s === 400, 'tax ID not 13 digits → 400 ' + s);
+  [s, j] = await pv(T, 'B2C'); ok(s === 200 && j.applies === false && !j.dealType, 'B2C is not computed ' + JSON.stringify(j));
+  [s] = await call(null, 'GET', `/api/requests?view=dealtype&taxId=${T}&segment=B2B`); ok(s === 401, 'no session → 401 ' + s);
+
+  console.log('── D2. monthly export (S7): access');
+  [s] = await exp('2026-09'); ok(s === 401, 'no key, no session → 401 ' + s);
+  [s] = await exp('2026-09', { 'x-export-key': KEY.slice(0, -1) + 'x' }); ok(s === 401, 'wrong key → 401 ' + s);
+  [s] = await call(BEE, 'GET', '/api/invoice-requests?view=revenue&month=2026-09'); ok(s === 403, 'sales → 403 ' + s);
+  [s, j] = await exp('2026-9', { 'x-export-key': KEY }); ok(s === 400, 'bad month → 400 ' + s);
+  [s, j] = await exp('2026-09', { 'x-export-key': KEY });
+  const r9 = (j.rows || []).find((r) => r.ivNo === 'IV-20260900005');
+  ok(s === 200 && r9 && r9.countsInKPI === false && r9.reason === 'no-computed-dealtype' && j.totals.counted === 0, 'before the recompute the row is listed but not counted: ' + JSON.stringify(r9 && [r9.reason, j.totals]));
+
+  console.log('── D3. H2 recompute (S6): owner only, dry run first');
+  const before = JSON.stringify(db().Invoices);
+  [s, j] = await call(ACCT, 'PATCH', '/api/users', { action: 'db_dealtype_recompute' }); ok(s === 403, 'accounting cannot recompute ' + s);
+  [s, j] = await dbp('db_dealtype_recompute', { from: '2026-13-01' }); ok(s === 400, 'bad date → 400 ' + s);
+  [s, j] = await dbp('db_dealtype_recompute'); ok(s === 200 && j.recompute.dryRun === true && j.recompute.changed === 3 && JSON.stringify(db().Invoices) === before, 'dry run by default: 3 changes listed, nothing written ' + JSON.stringify(j.recompute && j.recompute.changed));
+  [s, j] = await dbp('db_dealtype_recompute', { dryRun: false }); ok(s === 200 && j.recompute.changed === 3 && j.recompute.withoutComputed === 0, 'real run: 0 B2B H2 rows without a computed type ' + JSON.stringify(j.recompute && [j.recompute.changed, j.recompute.withoutComputed]));
+  const want = { 'IV-20260900005': 'IV-20260800009', 'IV-20261000030': 'IV-20260900005', 'IV-20261100001': 'IV-20261000030' };
+  for (const [no, prior] of Object.entries(want)) { const r = ar(no); ok(r.dealType === 'Recurring/Expansion' && r.dealTypeBasis === 'within-2y' && r.priorIvNo === prior && r.dealKey && r.dealTypeAt, `${no} → Recurring/Expansion, prior ${prior} (a B2C INV counts as history) · ${r.priorIvNo}`); }
+  ok(!ar('IV-20250500001').dealTypeBasis, 'a 2025 row outside the range is not touched');
+  ok(!ar('IV-20260800009').dealTypeBasis && !ar('IV-20260800009').dealType, 'the B2C row is not touched');
+  ok(db().SyncLog.some((l) => l.source === 'dealtype' && l.event === 'recompute'), 'the real run is logged');
+  [s, j] = await dbp('db_dealtype_recompute', { dryRun: false }); ok(s === 200 && j.recompute.changed === 0, 'a second run changes nothing ' + (j.recompute && j.recompute.changed));
+
+  console.log('── D4. cancelled in the AR book → the next deal of the customer moves on');
+  [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'ar_update', ivNo: 'IV-20260900005', docStatus: 'Cancelled' });
+  ok(s === 200 && ar('IV-20261000030').priorIvNo === 'IV-20260800009', 'IV-20261000030 prior → IV-20260800009 after the cancel ' + (j.error || ar('IV-20261000030').priorIvNo));
+  [s, j] = await exp('2026-09', { 'x-export-key': KEY }); const c9 = (j.rows || []).find((r) => r.ivNo === 'IV-20260900005');
+  ok(s === 200 && c9 && c9.reason === 'void' && !c9.countsInKPI, 'the cancelled INV is listed with reason void');
+  [s, j] = await call(ACCT, 'GET', '/api/invoice-requests?view=revenue&month=2026-10');
+  const t10 = j.totals || {}; ok(s === 200 && t10.counted === 1 && t10.recurringExpansion === 20000 && t10.newLogo === 0 && t10.net === t10.newLogo + t10.recurringExpansion, 'accounting reads October: totals = the rows ' + JSON.stringify(t10));
+  ok((j.rows || []).every((r) => !r.taxId || /^0\d{12}$/.test(r.taxId)), 'only company tax IDs are shown');
+
+  console.log('── D5. PEAK history pull (S1), owner only, fake PEAK');
+  setPeak((p) => {
+    p.contacts.push({ id: 'cX9', code: 'CX9', name: 'ลูกค้า X', taxNumber: X, branchCode: '00000', type: 2 });
+    for (let i = 1; i <= 12; i++) p.invoices.push({ id: 'hX' + i, code: 'IV-202503' + String(i).padStart(5, '0'), status: 'Approve', isVoid: 0, contactCode: i === 1 ? 'CX9' : 'CB' + i, issuedDate: '202503' + String(i + 9).padStart(2, '0'), preTaxAmount: 1000 * i, netAmount: 1070 * i, products: [] });
+  });
+  [s, j] = await call(ACCT, 'PATCH', '/api/users', { action: 'db_peak_history', from: '2025-03-01', to: '2025-03-31' }); ok(s === 403, 'accounting cannot pull ' + s);
+  [s, j] = await dbp('db_peak_history', { from: '2024-06-01', to: '2024-06-30' }); ok(s >= 400 && s < 500, 'before 2024-07-01 refused ' + s);
+  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-04-30' }); ok(s >= 400 && s < 500, 'more than 31 days refused ' + s);
+  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31', dryRun: true }); ok(s === 200 && j.history.read.inv === 12 && !(db().PeakHistory || []).length, 'dry run reads 12 INVs over 2 pages, writes nothing ' + JSON.stringify(j.history && j.history.read));
+  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' });
+  const h1 = (db().PeakHistory || []).find((h) => h.peakIvId === 'hX1');
+  ok(s === 200 && j.history.added === 12 && h1 && h1.taxId === X && h1.taxIdFrom === 'contact' && h1.issueDate === '10/03/2025', 'pull: 12 rows, tax ID from the PEAK contact ' + JSON.stringify(j.history && [j.history.added, j.history.contactReads]));
+  const m3 = (j.history.months || []).find((m) => m.month === '2025-03'); ok(m3 && m3.inv === 12 && m3.invPreVat === 78000, 'month summary = PEAK (12 INVs, 78,000) ' + JSON.stringify(m3));
+  [s, j] = await pv(X); ok(j.dealType === 'Recurring/Expansion' && j.priorIssueDate === '10/03/2025', 'the pulled INV is history for the preview ' + JSON.stringify(j));
+  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' }); ok(s === 200 && j.history.added === 0 && db().PeakHistory.length === 12, 'pulling again adds nothing');
+  setPeak((p) => { p.creditNotes.push({ id: 'cnX1', code: 'CN-20250400001', status: 'Approve', invoiceId: 'hX1', invoiceCode: 'IV-20250300001', contactCode: 'CX9', issuedDate: '20250315', preTaxAmount: 1000, netAmount: 1070 }); });
+  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' }); ok(s === 200 && j.history.read.cn === 1, 'a credit note is pulled');
+  [s, j] = await pv(X); ok(j.dealType === 'New Logo' && j.basis === 'new-taxid', 'its only INV fully credited → New Logo ' + JSON.stringify(j));
+  setPeak((p) => { p.creditNotes[0].status = 'Voided'; p.invoices.find((x) => x.id === 'hX1').status = 'Voided'; p.invoices.find((x) => x.id === 'hX1').isVoid = 1; });
+  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' });
+  [s, j] = await pv(X); ok(j.dealType === 'New Logo', 'credit note voided but INV voided too → still New Logo ' + JSON.stringify(j));
+  [s, j] = await dbp('db_history_coverage'); ok(s === 200 && j.coverage && Array.isArray(j.coverage.gaps), 'coverage report: H2 tax IDs without 2 years of history ' + JSON.stringify(j.coverage && j.coverage.h2RowsWithoutFullHistory));
+
+  console.log('── D6. QT form: new labels accepted, B2B type set by the server');
+  let n = 1;
+  const qt = (o) => ({ customerType: 'G012-00002', dealType: 'New Logo', company: 'บริษัท ทดสอบ จำกัด', taxId: T, branch: '00000', docLang: 'TH', wantedQtDate: '2026-12-28', creditTermDays: 30, opportunityId: 'CRM-OPP-2026-00777', whtRate: '3', customerEmail: 'buyer@example.com', clientCode: 'C14888', items: [{ kind: 'keyhs', keyHS: 'Private Class-36-6-Asian, European and Native/36-6-HERO-0-0-0-0-0-0-0-0-0-0-0-0-0', name: 'Private 36', qty: (n++), unitPrice: 14500 }], ...o });
+  [s, j] = await call(BEE, 'POST', '/api/requests', qt({ dealType: 'Recurring/Expansion' })); const q1 = j.requestId;
+  ok(s === 200 && db().Requests.find((r) => r.requestId === q1).dealType === 'Recurring/Expansion', 'B2B QT with the new label accepted ' + (j.error || ''));
+  [s, j] = await call(BEE, 'POST', '/api/requests', qt({ dealType: 'New Logo' })); const q2 = j.requestId;
+  ok(s === 200 && db().Requests.find((r) => r.requestId === q2).dealType === 'Recurring/Expansion', 'Sales picks New Logo for a known customer → the server keeps Recurring/Expansion ' + (j.error || ''));
+  [s, j] = await call(BEE, 'POST', '/api/requests', qt({ dealType: '' })); ok(s === 200, 'blank deal type accepted (the server sets it) ' + (j.error || ''));
+  [s, j] = await call(BEE, 'POST', '/api/requests', qt({ dealType: 'Retention' })); ok(s === 200, 'the old Retention label is still accepted ' + (j.error || ''));
+  [s, j] = await call(BEE, 'POST', '/api/requests', qt({ dealType: 'Upsell' })); ok(s === 400, 'an unknown label refused ' + s);
+
+  console.log('── D7. AR page: Tax ID hygiene (S5)');
+  const row = ar('IV-20261100001'); const tax0 = row.taxId;
+  [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'ar_update', ivNo: 'IV-20261000030', note: 'x' });
+  [s, j] = await call(ACCT, 'GET', '/api/invoice-requests?view=ar');
+  ok(s === 200 && typeof j.taxFix === 'number', 'AR list carries the Tax ID fix count ' + j.taxFix);
+  const lr = (j.rows || j.invoices || []).find((r) => r.ivNo === 'IV-20261100001');
+  ok(lr && lr.dealType === 'Recurring/Expansion' && lr.dealTypeBasis === 'within-2y' && lr.priorIvNo && !lr.taxIdIssue, 'AR row carries the deal type fields, tax ID fine ' + JSON.stringify(lr && [lr.dealType, lr.taxIdIssue, tax0]));
+  done();
+})().catch((e) => { console.error('CRASH', e); ok(false, 'CRASH: ' + e.message); done(); process.exitCode = 1; });

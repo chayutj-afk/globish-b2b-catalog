@@ -601,6 +601,8 @@ async function issueInv(row, { ivNo, link, issueDate, note, peakIvId }, opts = {
     if (peakIvId) a.peakIvId = peakIvId;
     await hub.appendRows('Invoices', [a]);
   }
+  // B2B deal type from PEAK history (lib/dealtype.js): computed now, never failing the INV.
+  await require('../lib/dealtype').after('approve', [peakIvId || ivNo]);
   if (row.status !== 'iv_issued') await notify.chat(`✅ INV ${ivNo} ออกแล้ว · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'inv', q: ivNo })}`).catch(() => {});
 }
 
@@ -844,6 +846,7 @@ async function salesFix(req, res, user) {
     await hub.updateRow('Invoices', a._row, { docStatus: 'Cancelled', note: [a.note, `ยกเลิกจากหน้าตรวจข้อมูล: ไม่ใช่ใบที่อนุมัติใน PEAK แล้ว (${at}) — ${who}${note ? ' · ' + note : ''}`].filter(Boolean).join(' · ').slice(0, 500) });
     const r = a.ivRequestId ? (await hub.readTable('InvoiceRequests')).find((x) => x.ivRequestId === a.ivRequestId) : null;
     if (r && !['rejected', 'iv_void'].includes(r.status)) await hub.updateRow('InvoiceRequests', r._row, { status: 'iv_void', accountNote: `INV ถูก void ใน PEAK (ตรวจจากหน้าตรวจข้อมูล) — ${who}`, updatedAt: at });
+    await require('../lib/dealtype').after('void');
     return done(ivNo, 'AR book → Cancelled');
   }
   if (!p) throw bad(`ไม่พบ ${ivNo} ในรายงานใบแจ้งหนี้ที่อัปโหลด`, 404);
@@ -937,6 +940,7 @@ async function arList(req, res, user) {
   const rd = lite ? { cache: 20e3 } : {};
   const [rows, fus, ivreqs, pns, rts] = await Promise.all([hub.readTable('Invoices', rd), lite ? [] : hub.readTable('FollowUps'), lite ? [] : hub.readTable('InvoiceRequests').catch(() => []),
     hub.readTable('PaymentNotices', rd).catch(() => []), lite ? [] : hub.readTable('ReceiptRequests').catch(() => [])]);
+  const peakHist = lite ? [] : await hub.readTable('PeakHistory').catch(() => []);
   const today = ar.todayMs();
   // Rounds of money confirmed on each INV (an INV can be paid in several), and whether each has its own receipt.
   const rounds = new Map();
@@ -978,10 +982,41 @@ async function arList(req, res, user) {
     paymentNote: singlePaymentNote(r, rounds.get(String(r.ivNo).toUpperCase())),
     // Rounds paid through Whitehouse (any INV): their WH receipt has to be replaced, never added to.
     wh: (() => { const xs = (rounds.get(String(r.ivNo).toUpperCase()) || []).filter((x) => x.wh).map((x) => ({ noticeId: x.noticeId, paidDate: x.paidDate, amount: x.amount, order: x.wh.order, receipt: x.wh.receipt, rt: x.rt || '' })); return xs.length ? xs : undefined; })() }));
+  // Tax ID hygiene (S5): rows of the deal-type groups with no 13-digit tax ID, or one that differs from PEAK's copy of the INV.
+  const taxIssue = taxIdIssues(peakHist);
+  for (const r of out) Object.assign(r, taxIssue(r));
+  const taxFix = all.filter((r) => taxIssue(r).taxIdIssue).length;
   const canOwner = isOp(user) || can(user, 'team_view');
   const owners = canOwner ? (await users.list()).filter((u) => ['sales', 'lead'].includes(u.role)).map((u) => ({ email: u.email, name: u.name || u.email })) : [];
-  res.status(200).json({ ok: true, peakLive: require('../lib/peak').mode() !== 'off', summary: summarise(all, today, events), segments, seg, invoices: out, total: all.length, canOwner, owners,
+  res.status(200).json({ ok: true, peakLive: require('../lib/peak').mode() !== 'off', summary: summarise(all, today, events), segments, seg, invoices: out, total: all.length, canOwner, owners, taxFix,
     lists: { docStatus: ar.DOC_STATUS, payMethods: ar.PAY_METHODS, channels: ar.CHANNELS, follow: ar.FOLLOW, remind: ar.REMIND, delay: ar.DELAY } });
+}
+
+// { taxIdIssue: 'blank' | 'mismatch', peakTaxId } for an AR row of a deal-type group, {} when its tax ID is fine.
+function taxIdIssues(history) {
+  const dealtype = require('../lib/dealtype');
+  const peakTax = new Map(history.filter((h) => h.kind === 'INV' && h.peakIvId).map((h) => [h.peakIvId, String(h.taxId || '').replace(/\D/g, '')]));
+  return (r) => {
+    if (!dealtype.applies(r.segment) || ['Cancelled', 'Replaced'].includes(r.docStatus)) return {};
+    const t = String(r.taxId || '').replace(/\D/g, ''), p = peakTax.get(r.peakIvId) || '';
+    if (t.length !== 13) return { taxIdIssue: 'blank', peakTaxId: p.length === 13 ? p : undefined };
+    if (p.length === 13 && p !== t) return { taxIdIssue: 'mismatch', peakTaxId: p };
+    return {};
+  };
+}
+
+// Monthly B2B revenue drill-down for HR Desk (S7): read only. Its own key (REVENUE_EXPORT_KEY, at least 24 characters,
+// header x-export-key), no session; or a signed-in admin / accounting user.
+async function revenueExport(req, res, user) {
+  if (!user) {
+    const key = process.env.REVENUE_EXPORT_KEY || '';
+    const got = String((req.headers && req.headers['x-export-key']) || '');
+    if (key.length < 24 || got.length !== key.length || !require('crypto').timingSafeEqual(Buffer.from(got), Buffer.from(key))) throw bad('ไม่ได้รับอนุญาต', 401);
+  } else if (!isOp(user) && !can(user, 'users')) throw bad('เฉพาะฝ่ายบัญชี / ผู้ดูแล', 403);
+  const dealtype = require('../lib/dealtype');
+  const out = dealtype.monthly(await dealtype.inputs(hub), text(req.query.month, 7));
+  await hub.log('dealtype', 'revenue_export', out.month, user ? user.email : 'x-export-key').catch(() => {});
+  return res.status(200).json({ ok: true, ...out });
 }
 
 // Hand an INV (and the INV request sales see under "คำขอของฉัน") to another salesperson, e.g. when the
@@ -1282,6 +1317,8 @@ async function arUpdate(req, res, user) {
       await paidDirectly(row, { ...f, paidAmount: thisRound || f.paidAmount, bankFee: thisFee }, slip, user, delivery);
       await attachToPeak('invoice', row.peakIvId, b.file, `PAYMENT_${row.ivNo}`);
     }
+    // Cancelled / back to Active by accounting: the customer's deal types follow (last, never failing the edit).
+    if ('docStatus' in f && f.docStatus !== row.docStatus) await require('../lib/dealtype').after('void');
     return res.status(200).json({ ok: true });
   }
   throw bad('คำสั่งไม่ถูกต้อง');
@@ -1964,6 +2001,7 @@ async function importLegacy(req, res, user) {
 async function list(req, res, user) {
   if (req.query?.view === 'paper') return res.status(200).json({ok:true, docs:await require('../lib/originals').list(user), approve:can(user,'approve')});
   if (req.query && req.query.view === 'ar') return arList(req, res, user);
+  if (req.query && req.query.view === 'revenue') return revenueExport(req, res, user);
   if (req.query && req.query.view === 'pipeline') return pipelineView(req, res, user);
   if (req.query && req.query.view === 'receipts') return listReceipts(req, res, user);
   // Work log of the debt page (accounting / collectors / admin): follow-ups, commit dates, money in. Read only.
@@ -2011,6 +2049,7 @@ module.exports = (req, res) => require('../lib/hub').scope(req, () => inner(req,
 async function inner(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
+    if (req.method === 'GET' && req.query && req.query.view === 'revenue' && req.headers && req.headers['x-export-key']) return await revenueExport(req, res, null);
     const user = await requireUser(req);
     const act = String((req.body || {}).action || '');
     if (req.method === 'POST') return await ({ legacy_import: importLegacy, peak_report: peakReport, sales_fix: salesFix, receipt: createReceipt, edit: createEdit, pay_notice: createPayNotice }[act] || create)(req, res, user);

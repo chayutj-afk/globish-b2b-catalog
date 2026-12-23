@@ -174,12 +174,12 @@ test('resync: whole tab from the database, formula columns null, clears only inp
   const n = await impl.resyncTab('Invoices');
   assert.strictEqual(n, 2);
   const put = calls.find((c) => c.m === 'PUT');
-  assert.ok(put.p.startsWith('/values/Invoices!A2:BB3'));
+  assert.ok(put.p.startsWith('/values/Invoices!A2:BJ3'));
   const cols = require('../lib/hub').TABLES.Invoices;
   assert.strictEqual(put.body.values[1][cols.indexOf('_arState')], null);
   assert.strictEqual(put.body.values[1][cols.indexOf('bankFee')], '5');
   const clears = calls.filter((c) => /:clear/.test(c.p)).map((c) => c.p.replace(/^\/values\//, '').replace(/:clear$/, ''));
-  assert.deepStrictEqual(clears, ['Invoices!A4:Z', 'Invoices!AO4:BB']);
+  assert.deepStrictEqual(clears, ['Invoices!A4:Z', 'Invoices!AO4:BJ']);
   done();
 });
 

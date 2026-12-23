@@ -23,6 +23,13 @@ function pick(list, q) {
   if (q.id) return list.filter((x) => x.id === q.id);
   if (q.code) return list.filter((x) => x.code === q.code);
   if (q.reference) return list.filter((x) => x.reference === q.reference || x.referenceCode === q.reference);
+  // A date-range list (yyyymmdd on the issue date), 10 per page like PEAK.
+  if (q.dateStart || q.dateEnd) {
+    const d = (x) => String(x.issuedDate || '').replace(/-/g, '').slice(0, 8);
+    const hit = list.filter((x) => (!q.dateStart || d(x) >= q.dateStart) && (!q.dateEnd || d(x) <= q.dateEnd));
+    const p = Math.max(1, Number(q.page) || 1);
+    return hit.slice((p - 1) * 10, p * 10);
+  }
   return list;
 }
 
@@ -35,7 +42,7 @@ global.fetch = async (url, opts = {}) => {
   const path = u.pathname.replace('/api/v1', ''); const q = Object.fromEntries(u.searchParams);
   const body = opts.body ? JSON.parse(opts.body) : null; const m = (opts.method || 'GET').toUpperCase();
   s.calls.push(`${m} ${path}${u.search}`);
-  for (const f of ['quotations', 'invoices', 'receipts', 'contacts', 'services', 'classes']) s[f] = s[f] || (f === 'classes' ? {} : []);
+  for (const f of ['quotations', 'invoices', 'receipts', 'contacts', 'services', 'classes', 'creditNotes']) s[f] = s[f] || (f === 'classes' ? {} : []);
   if (s.fail && new RegExp(s.fail).test(`${m} ${path}`)) { save(s); return json({ error: 'boom' }, 500); }
   let out;
   // Like PEAK: only the newest Client-Token works; an older one answers 600.
@@ -55,6 +62,7 @@ global.fetch = async (url, opts = {}) => {
     // PEAK made it but the answer was lost (gateway error after processing).
     if (s.failAfter && new RegExp(s.failAfter).test(`${m} ${path}`)) { save(s); return json({ error: 'gateway' }, 502); }
   } else if (m === 'GET' && path === '/Invoices') out = { PeakInvoices: { resCode: '200', invoices: pick(s.invoices, q) } };
+  else if (m === 'GET' && path === '/CreditNotes') out = { PeakCreditNotes: { resCode: '200', creditNotes: pick(s.creditNotes, q) } };
   else if (m === 'POST' && path === '/Invoices/createbyquotation') {
     const b = body.PeakInvoices; const qt = s.quotations.find((x) => x.id === b.quotationId || x.code === b.quotationCode);
     if (!qt) { save(s); return json({ PeakInvoices: { resCode: '404', resDesc: 'quotation not found: ' + (b.quotationId || b.quotationCode) } }); }

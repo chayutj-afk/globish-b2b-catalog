@@ -1172,5 +1172,9 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
     [s, j] = await fix(ACCT, { kind: 'import_book', ivNo: 'IV-20260500093' }); ok(s === 200, 'another INV added to the AR book ' + (j.error || ''));
     [s, j] = await fix(ACCT, { kind: 'cancel_book', ivNo: 'IV-20260500093' }); ok(s === 409 && /PEAK/.test(j.error), 'an INV still approved in PEAK is not cancelled in the AR book: ' + j.error);
   }
+  console.log('── 38. B2B deal type (REQ v3): an INV the app issues gets its type on approval');
+  { const b2b = db().Invoices.filter((x) => x.segment === 'B2B' && x.source === 'app' && x.ivRequestId && x.docStatus === 'Active');
+    ok(b2b.length > 0 && b2b.every((x) => x.dealTypeBasis && ['New Logo', 'Recurring/Expansion'].includes(x.dealType) && x.dealKey && x.dealTypeAt), 'every B2B INV issued by the app has a computed deal type: ' + b2b.map((x) => `${x.ivNo} ${x.dealType}/${x.dealTypeBasis}`).join(', '));
+    ok(!db().SyncLog.some((l) => l.source === 'dealtype' && l.event === 'refresh_failed'), 'no deal type refresh failed during the run'); }
   done();
 })().catch((e) => { console.error('CRASH', e); ok(false, 'CRASH: the run stopped early: ' + e.message); done(); process.exitCode = 1; });

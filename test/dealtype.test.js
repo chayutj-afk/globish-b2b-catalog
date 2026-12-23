@@ -1,0 +1,248 @@
+// lib/dealtype.js + lib/peakhistory.js (REQ-B2B-Revenue-DealType v3, S1–S7) against the mock hub and a fake PEAK.
+// The fixture (test/fixtures/dealtype-v3.json) is the one handed to the Data Engineer for an independent re-run.
+const test = require('node:test');
+const assert = require('node:assert');
+const r2 = (n) => Math.round(n * 100) / 100;
+const os = require('os'), path = require('path'), fs = require('fs');
+process.env.HUB_MODE = 'mock';
+process.env.HUB_MOCK_FILE = path.join(os.tmpdir(), `dealtype-${process.pid}.json`);
+fs.writeFileSync(process.env.HUB_MOCK_FILE, '{}');
+delete process.env.DEALTYPE_SEGMENTS; delete process.env.DEALTYPE_LOCK_BEFORE;
+const hub = require('../lib/hub');
+const peak = require('../lib/peak');
+const dt = require('../lib/dealtype');
+const ph = require('../lib/peakhistory');
+const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'dealtype-v3.json'), 'utf8'));
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const H2 = { from: Date.UTC(2026, 6, 1), to: Date.UTC(2026, 11, 31) };
+
+async function seedFixture() {
+  fs.writeFileSync(process.env.HUB_MOCK_FILE, '{}');
+  await hub.appendRows('PeakHistory', clone(FIX.history));
+  await hub.appendRows('Invoices', clone(FIX.invoices));
+}
+const byNo = async () => new Map((await hub.readTable('Invoices')).map((r) => [r.ivNo, r]));
+
+test('two years back = the same calendar day; 29/02 → 01/03', () => {
+  assert.equal(dt.fmt(dt.twoYearsBefore(dt.dayMs('15/09/2026'))), '15/09/2024');
+  assert.equal(dt.fmt(dt.twoYearsBefore(dt.dayMs('29/02/2028'))), '01/03/2026');
+  assert.equal(dt.dayMs('31/02/2026'), null);
+  assert.equal(dt.fmt(dt.dayMs('5/1/2569')), '05/01/2026');
+  assert.equal(dt.fmt(dt.dayMs('20260105')), '05/01/2026');
+});
+
+test('old values still read: Retention → Recurring/Expansion, Others → none', () => {
+  assert.equal(dt.label('Retention'), 'Recurring/Expansion');
+  assert.equal(dt.label('Recurring/Expansion'), 'Recurring/Expansion');
+  assert.equal(dt.label('New Logo'), 'New Logo');
+  assert.equal(dt.label('Others'), '');
+});
+
+test('fixture: S6 recompute over H2/2026 gives exactly the expected fields (3 rules, void, full credit, blank tax ID, deal keys)', async () => {
+  await seedFixture();
+  const out = await dt.refresh({ range: H2 });
+  assert.ok(out.changed > 0);
+  const rows = await byNo();
+  for (const [iv, want] of Object.entries(FIX.expected)) {
+    const r = rows.get(iv);
+    for (const k of dt.FIELDS) assert.equal(String(r[k] ?? ''), String(want[k] ?? ''), `${iv}.${k}`);
+    if (want.creditedPreVat !== undefined) assert.equal(Number(r.creditedPreVat || 0), want.creditedPreVat, `${iv}.creditedPreVat`);
+  }
+  // B2C stays as it was.
+  const z = rows.get('IV-Z1');
+  assert.equal(z.dealType, 'Others'); assert.equal(z.dealTypeBasis || '', '');
+  // The value typed before v3 is kept once.
+  assert.equal(rows.get('IV-A1').dealTypeManual, 'Retention');
+  assert.equal(rows.get('IV-B1').dealTypeManual, 'New Logo');
+  assert.equal(rows.get('IV-D1').dealTypeManual || '', '');
+  // Idempotent.
+  assert.equal((await dt.refresh({ range: H2 })).changed, 0);
+  // S6 acceptance: no B2B H2 row without a computed deal type.
+  assert.equal((await hub.readTable('Invoices')).filter((r) => r.segment === 'B2B' && !r.dealTypeBasis).length, 0);
+});
+
+test('dry run writes nothing', async () => {
+  await seedFixture();
+  const out = await dt.refresh({ range: H2, dryRun: true });
+  assert.ok(out.changed > 0);
+  assert.equal((await hub.readTable('Invoices')).filter((r) => r.dealTypeBasis).length, 0);
+});
+
+test('a void in PEAK after the fact moves a computed later deal back to New Logo', async () => {
+  await seedFixture();
+  await dt.refresh({ range: H2 });
+  // IV-B0 (PEAK history) is voided: IV-B1 no longer has an earlier qualifying INV.
+  const h = (await hub.readTable('PeakHistory')).find((x) => x.peakIvId === 'pB0');
+  await hub.updateRow('PeakHistory', h._row, { status: 'Voided' });
+  await dt.after('void');
+  const b1 = (await byNo()).get('IV-B1');
+  assert.equal(b1.dealType, 'New Logo'); assert.equal(b1.dealTypeBasis, 'new-taxid'); assert.equal(b1.priorIvNo, '');
+});
+
+test('a full credit note on the earlier INV turns the next deal into New Logo; uncomputed rows are not touched automatically', async () => {
+  await seedFixture();
+  await dt.refresh({ include: ['pG1'] });
+  let rows = await byNo();
+  assert.equal(rows.get('IV-G1').dealType, 'Recurring/Expansion');
+  assert.equal(rows.get('IV-B1').dealTypeBasis || '', ''); // not included, never computed → left for S6
+  await hub.appendRows('PeakHistory', [{ kind: 'CN', peakIvId: 'pG0', ivNo: 'IV-G0', issueDate: '10/12/2025', preVat: 6000, status: 'Approved', peakCnId: 'cG0b', cnNo: 'CN-G0B' }]);
+  await dt.after('history_pull');
+  rows = await byNo();
+  assert.equal(rows.get('IV-G1').dealType, 'New Logo');
+  assert.equal(rows.get('IV-G1').dealTypeBasis, 'new-taxid');
+});
+
+test('segment list is a setting', async () => {
+  await seedFixture();
+  process.env.DEALTYPE_SEGMENTS = 'B2B,B2C';
+  try {
+    await dt.refresh({ range: H2 });
+    const z = (await byNo()).get('IV-Z1');
+    assert.equal(z.dealType, 'New Logo'); assert.equal(z.dealTypeBasis, 'new-taxid');
+    assert.equal(z.dealTypeManual, 'Others');
+  } finally { delete process.env.DEALTYPE_SEGMENTS; }
+});
+
+test('closed-month lock holds automatic updates, not the admin recompute', async () => {
+  await seedFixture();
+  await dt.refresh({ range: H2 });
+  process.env.DEALTYPE_LOCK_BEFORE = '2026-10';
+  try {
+    const h = (await hub.readTable('PeakHistory')).find((x) => x.peakIvId === 'pB0');
+    await hub.updateRow('PeakHistory', h._row, { status: 'Voided' });
+    await dt.after('void');
+    assert.equal((await byNo()).get('IV-B1').dealType, 'Recurring/Expansion'); // September: locked
+    await dt.refresh({ range: H2 });
+    assert.equal((await byNo()).get('IV-B1').dealType, 'New Logo');
+  } finally { delete process.env.DEALTYPE_LOCK_BEFORE; }
+});
+
+test('preview for a new QT: by tax ID, today', () => {
+  const input = { history: clone(FIX.history), invoices: clone(FIX.invoices), requests: [] };
+  assert.deepEqual(dt.preview(input, '0105500000033', dt.dayMs('01/12/2026')), { dealType: 'Recurring/Expansion', basis: 'within-2y', priorIvNo: 'IV-C1', priorIssueDate: '15/09/2026' });
+  assert.equal(dt.preview(input, '0105599999999', dt.dayMs('01/12/2026')).basis, 'new-taxid');
+  assert.equal(dt.preview(input, '0105500000044', dt.dayMs('01/12/2026')).priorIvNo, 'IV-D1');
+  assert.equal(dt.preview(input, '', 0).dealType, '');
+});
+
+test('opportunity ID from the request when the INV has no QT and no tag', () => {
+  const input = { history: [], requests: [{ requestId: 'REQ-1', opportunityId: 'CRM-OPP-2026-00042' }],
+    invoices: [{ ivNo: 'IV-1', peakIvId: 'p1', issueDate: '01/08/2026', segment: 'B2B', docStatus: 'Active', preVat: 100, taxId: '0105500000999', requestId: 'REQ-1' }] };
+  const r = dt.compute(input).of(input.invoices[0]);
+  assert.equal(r.dealKey, 'CRM-OPP-2026-00042'); assert.equal(r.keyFallback, '');
+});
+
+test('S7 monthly drill-down: counts, reasons, credit netting, PEAK side', async () => {
+  await seedFixture();
+  await dt.refresh({ range: H2 });
+  const input = await dt.inputs(hub);
+  const aug = dt.monthly(input, '2026-08');
+  const g1 = aug.rows.find((r) => r.line === 'INV' && r.ivNo === 'IV-G1');
+  assert.equal(g1.amount, 30000); assert.equal(g1.creditedToDate, 5000); assert.equal(g1.countsInKPI, true); assert.equal(g1.reason, 'recurring-expansion');
+  const cn = aug.rows.filter((r) => r.line === 'CN' && r.ivNo === 'IV-G1');
+  assert.deepEqual(cn.map((r) => [r.cnNo, r.amount, r.countsInKPI, r.reason]), [['CN-G1', -5000, true, 'credit-note'], ['CN-G1D', -99999, false, 'cn-not-approved']]);
+  assert.equal(aug.rows.some((r) => r.ivNo === 'IV-Z1'), false);
+  const sum = (t) => r2(aug.rows.filter((r) => r.countsInKPI && r.dealType === t).reduce((s, r) => s + r.amount, 0));
+  assert.equal(aug.totals.newLogo, sum('New Logo'));
+  assert.equal(aug.totals.recurringExpansion, sum('Recurring/Expansion'));
+  assert.equal(aug.totals.net, r2(aug.totals.newLogo + aug.totals.recurringExpansion));
+  assert.equal(aug.totals.net, r2(aug.totals.gross - aug.totals.credit));
+  assert.equal(aug.totals.credit, aug.rows.filter((r) => r.line === 'CN' && r.countsInKPI).reduce((s, r) => s - r.amount, 0));
+  // A credit note issued in September on the August INV: August stays as reported, September carries it (as PEAK does).
+  const later = { ...input, history: input.history.concat([{ kind: 'CN', peakCnId: 'cG1s', cnNo: 'CN-G1S', peakIvId: 'pG1', ivNo: 'IV-G1', issueDate: '10/09/2026', preVat: 1000, status: 'Approved' },
+    { kind: 'CN', peakCnId: 'cG1s', cnNo: 'CN-G1S', peakIvId: 'pG1', ivNo: 'IV-G1', issueDate: '10/09/2026', preVat: 1000, status: 'Approved' }]) };
+  assert.deepEqual(dt.monthly(later, '2026-08').totals, aug.totals);
+  const sep = dt.monthly(later, '2026-09');
+  const sepCn = sep.rows.filter((r) => r.line === 'CN');
+  assert.equal(sepCn.length, 1, 'the same credit note pulled twice is listed once');
+  assert.equal(sep.totals.credit, 1000); assert.equal(sep.peak.cnPreVat, 1000);
+  assert.equal(sep.totals.recurringExpansion, r2(sep.rows.filter((r) => r.countsInKPI && r.dealType === 'Recurring/Expansion').reduce((s, r) => s + r.amount, 0)));
+  const jul = dt.monthly(input, '2026-07');
+  const k1 = jul.rows.find((r) => r.ivNo === 'IV-K1');
+  assert.equal(k1.countsInKPI, false); assert.equal(k1.reason, 'void');
+  // PEAK side of August, on the same INVs: approved INVs less approved credit notes (the draft CN is out); equal to the KPI.
+  assert.equal(aug.peak.cnPreVat, 5000);
+  assert.equal(aug.totals.diffVsPeak, 0, JSON.stringify([aug.totals, aug.peak]));
+  assert.throws(() => dt.monthly(input, '2026-8'), /YYYY-MM/);
+});
+
+test('S1 pull: list pages, tax ID from the contact when the document has none, upsert by PEAK id, per-month summary', async () => {
+  fs.writeFileSync(process.env.HUB_MOCK_FILE, '{}');
+  const invs = Array.from({ length: 13 }, (_, i) => ({ id: 'v' + i, code: 'IV-' + i, issuedDate: `2026-08-${String(i + 1).padStart(2, '0')}`, contactCode: i % 2 ? 'C1' : 'C2',
+    preTaxAmount: 1000, status: i === 12 ? 'Voided' : 'Approve', referenceCode: 'QT-' + i, tags: i === 3 ? [{ name: 'CRM-OPP-2026-00007' }] : [] }));
+  const cns = [{ id: 'cn1', code: 'CN-1', issuedDate: '2026-08-20', contactCode: 'C1', preTaxAmount: 400, status: 'Approve', invoiceId: 'v1', invoiceCode: 'IV-1' }];
+  const orig = { li: peak.listInvoices, lc: peak.listCreditNotes, gc: peak.getContactByCode };
+  let contactReads = 0;
+  peak.listInvoices = async () => invs; peak.listCreditNotes = async () => cns;
+  peak.getContactByCode = async (c) => { contactReads++; return { code: c, taxNumber: c === 'C1' ? '0105500000011' : '' }; };
+  try {
+    const out = await ph.pull('2026-08-01', '2026-08-31');
+    assert.equal(out.added, 14); assert.equal(contactReads, 2);
+    const rows = await hub.readTable('PeakHistory');
+    const v1 = rows.find((r) => r.peakIvId === 'v1' && r.kind === 'INV');
+    assert.equal(v1.taxId, '0105500000011'); assert.equal(v1.taxIdFrom, 'contact'); assert.equal(v1.issueDate, '02/08/2026');
+    assert.equal(rows.find((r) => r.peakIvId === 'v3').opportunityId, 'CRM-OPP-2026-00007');
+    const cn = rows.find((r) => r.kind === 'CN');
+    assert.equal(cn.peakIvId, 'v1'); assert.equal(cn.cnNo, 'CN-1');
+    assert.deepEqual(out.months, [{ month: '2026-08', inv: 12, invPreVat: 12000, cn: 1, cnPreVat: 400, voidOrDraft: 1 }]);
+    // Again: nothing new; a changed amount updates the same row (no duplicate).
+    invs[0].preTaxAmount = 1500;
+    const again = await ph.pull('2026-08-01', '2026-08-31');
+    assert.equal(again.added, 0); assert.equal(again.updated, 1);
+    assert.equal((await hub.readTable('PeakHistory')).length, 14);
+    const cov = await ph.coverage({ from: '2026-08-01', to: '2026-08-31' });
+    assert.equal(cov.rows, 14);
+    assert.equal(again.contactReads, 0, 'contacts already read (C2 with no tax ID too) are not read again');
+    // A person's ID card number is never stored; the contact code stands for the customer.
+    invs.push({ id: 'vP', code: 'IV-P', issuedDate: '2026-08-25', contactCode: 'C9', preTaxAmount: 900, status: 'Approve', taxNumber: '1101700000001' },
+      { id: 'vQ', code: 'IV-Q', issuedDate: '2026-08-26', contactCode: 'C8', preTaxAmount: 900, status: 'Approve' });
+    const orig2 = peak.getContactByCode;
+    peak.getContactByCode = async (c) => { contactReads++; return { code: c, taxNumber: '3100500000002' }; };
+    const before = contactReads;
+    await ph.pull('2026-08-01', '2026-08-31');
+    const h2 = await hub.readTable('PeakHistory');
+    for (const id of ['vP', 'vQ']) { const r = h2.find((x) => x.peakIvId === id); assert.equal(r.taxId, ''); assert.equal(r.taxIdFrom, 'personal'); }
+    assert.equal(contactReads - before, 1);
+    assert.ok(!JSON.stringify(h2).includes('1101700000001') && !JSON.stringify(h2).includes('3100500000002'), 'no ID card number stored');
+    const third = await ph.pull('2026-08-01', '2026-08-31');
+    assert.equal(third.contactReads, 0, 'a person\'s contact is not read again either');
+    peak.getContactByCode = orig2;
+    await assert.rejects(ph.pull('2024-06-01', '2024-06-30'), /2024-07-01/);
+    await assert.rejects(ph.pull('2026-08-01', '2026-10-01'), /31/);
+  } finally { Object.assign(peak, { listInvoices: orig.li, listCreditNotes: orig.lc, getContactByCode: orig.gc }); }
+});
+
+test('peak.listInvoices / listCreditNotes: pages until a short page, stops on a repeated page, guards the quota', async () => {
+  const pages = [];
+  let mode = 'pages';
+  const realFetch = global.fetch;
+  const was = { ...process.env };
+  process.env.PEAK_MODE = 'uat'; process.env.PEAK_CONNECT_ID = 'x'; process.env.PEAK_USER_TOKEN = 'y'; process.env.PEAK_PASSWORD = 'k'; // fetch is faked: nothing leaves the machine
+  global.fetch = async (url) => {
+    const u = new URL(String(url));
+    if (u.pathname.endsWith('/ClientToken')) return new Response(JSON.stringify({ PeakClientToken: { token: 't', resCode: '200' } }));
+    const p = Number(u.searchParams.get('page'));
+    pages.push(p);
+    const day = '20260815';
+    if (mode === 'cn') return new Response(JSON.stringify({ PeakCreditNotes: { resCode: '200', creditNotes: Array.from({ length: p === 1 ? 10 : 3 }, (_, i) => ({ id: `c${p}-${i}`, issuedDate: day })) } }));
+    const n = mode === 'same' || mode === 'endless' ? 10 : p < 3 ? 10 : 4;
+    const id = (i) => (mode === 'same' ? `s-${i}` : `p${p}-${i}`);
+    return new Response(JSON.stringify({ PeakInvoices: { resCode: '200', invoices: Array.from({ length: n }, (_, i) => ({ id: id(i), issuedDate: mode === 'nofilter' && i === 3 ? '20250101' : day })) } }));
+  };
+  try {
+    const list = await peak.listInvoices('20260801', '20260831');
+    assert.equal(list.length, 24); assert.deepEqual(pages, [1, 2, 3]);
+    // PEAK ignoring the page number (same page again): stop after one repeat.
+    pages.length = 0; mode = 'same';
+    assert.equal((await peak.listInvoices('20260801', '20260831')).length, 10); assert.deepEqual(pages, [1, 2]);
+    // Never-ending list: stop with an error at maxPages instead of a short list.
+    pages.length = 0; mode = 'endless';
+    await assert.rejects(peak.listInvoices('20260801', '20260831', { maxPages: 5 }), /5/); assert.equal(pages.length, 5);
+    // A document outside the dates: PEAK ignored the filter → stop after the first call.
+    pages.length = 0; mode = 'nofilter';
+    await assert.rejects(peak.listInvoices('20260801', '20260831'), /20250101/); assert.deepEqual(pages, [1]);
+    // Credit notes page the same way.
+    pages.length = 0; mode = 'cn';
+    assert.equal((await peak.listCreditNotes('20260801', '20260831')).length, 13); assert.deepEqual(pages, [1, 2]);
+  } finally { global.fetch = realFetch; for (const k of ['PEAK_MODE', 'PEAK_CONNECT_ID', 'PEAK_USER_TOKEN', 'PEAK_PASSWORD']) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; } }
+});

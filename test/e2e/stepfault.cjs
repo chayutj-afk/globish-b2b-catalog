@@ -22,7 +22,9 @@ module.exports = function install(fault, trace) {
         if (f.fail) throw new Error('test: the deal type step fails');
       }
       const out = await real(...a);
-      if (!inside && k !== 'readTable') trace(k === 'log' ? `log ${a[1]}` : `save ${a[0]}`);
+      // A SyncLog line is a "log" however it is written: the history pull opens its line first and ends it with updateRow.
+      const line = a[0] === 'SyncLog' && k !== 'log' ? [].concat(k === 'updateRow' ? a[2] : a[1])[0] : null;
+      if (!inside && k !== 'readTable') trace(k === 'log' ? `log ${a[1]}` : line && line.event ? `log ${line.event}` : `save ${a[0]}`);
       return out;
     };
   }

@@ -185,6 +185,24 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
     ok(s >= 400 && re.test(j.error) && told === sent && l && l.detail.includes(`PEAK ${sent} calls`) && db().PeakHistory.length === nH, `${fault}: ${s}, told ${told} = sent ${sent}, nothing stored · ${l && l.detail}`);
   }
   setPeak((p) => { p.listFault = ''; });
+
+  console.log('── D12. a contact that does not answer, or a document without its amount: nothing is stored until PEAK is whole again');
+  setPeak((p) => { p.contacts.push({ id: 'cN1', code: 'CNEW1', name: 'ลูกค้า N', taxNumber: '0105500000777', branchCode: '00000', type: 2 });
+    p.invoices.push({ id: 'n1', code: 'IV-20250600001', status: 'Approve', isVoid: 0, contactCode: 'CNEW1', issuedDate: '20250610', preTaxAmount: 500, netAmount: 535, products: [] }, { id: 'n2', code: 'IV-20250600002', status: 'Approve', isVoid: 0, contactCode: 'CNEW1', issuedDate: '20250611', preTaxAmount: 700, netAmount: 749, products: [] }); });
+  const june = (o = {}) => dbp('db_peak_history', { from: '2025-06-01', to: '2025-06-30', ...o }), covered = async () => (await dbp('db_history_coverage'))[1].coverage.pulled.includes('2025-06-01..2025-06-30');
+  const lastRun = () => db().SyncLog.filter((l) => l.source === 'peakhistory').pop();
+  setPeak((p) => { p.fail = 'GET /Contacts'; }); let c0 = peak().calls.length;
+  [s, j] = await june(); let sent = peak().calls.length - c0;
+  ok(s >= 400 && /อ่านผู้ติดต่อ CNEW1 ไม่ได้/.test(j.error) && db().PeakHistory.length === nH && lastRun().event === 'history_pull_failed' && lastRun().detail.endsWith(`PEAK ${sent} calls`) && !(await covered()), `contact down: ${s}, nothing stored, June not covered · ${lastRun().detail}`);
+  setPeak((p) => { p.fail = ''; const d = p.invoices.find((x) => x.id === 'n2'); delete d.preTaxAmount; });
+  [s, j] = await june(); ok(s >= 400 && /IV-20250600002 มาไม่ครบ/.test(j.error) && db().PeakHistory.length === nH && !(await covered()), `an INV without its pre-VAT: ${s} ${j.error}`);
+  setPeak((p) => { p.invoices.find((x) => x.id === 'n2').preTaxAmount = 700; p.lag = 150; });
+  const both = await Promise.all([june(), june()]);
+  setPeak((p) => { p.lag = 0; });
+  // (With E2E_DB=pg the local server answers one request at a time: then the second one finds nothing new.)
+  const second = both.some((x) => x[0] === 409 && /กำลังทำงานอยู่/.test(x[1].error)) || (process.env.E2E_DB === 'pg' && both.some((x) => x[0] === 200 && x[1].history.added === 0));
+  ok(both.some((x) => x[0] === 200 && x[1].history.added === 2) && second && db().PeakHistory.length === nH + 2 && (await covered()), 'whole again, asked twice at once: one stores 2 rows, the other none ' + JSON.stringify(both.map((x) => [x[0], x[1].error])));
+  ok(db().PeakHistory.filter((h) => h.contactCode === 'CNEW1' && h.taxId === '0105500000777').length === 2 && !db().SyncLog.some((l) => l.event === 'history_running'), 'both with their tax ID, and no run left open in the log');
   ok(!db().SyncLog.some((l) => l.event === 'refresh_failed'), 'still no failed deal type run in the log');
   done();
 })().catch((e) => { console.error('CRASH', e); ok(false, 'CRASH: ' + e.message); done(); process.exitCode = 1; });

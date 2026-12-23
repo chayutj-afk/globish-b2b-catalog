@@ -34,6 +34,7 @@ global.fetch = async (url, opts = {}) => {
   // Google Chat webhooks: keep what would have been posted, per room (space name in the URL).
   if (u.hostname === 'chat.googleapis.com') { const s = load(); (s.chat = s.chat || []).push({ room: u.pathname.split('/')[3], text: JSON.parse(opts.body).text }); save(s); trace('chat'); return json({}); }
   if (u.hostname !== 'api.peakaccount.com') return real(url, opts);
+  if (load().lag) await new Promise((r) => setTimeout(r, load().lag)); // PEAK takes a while, so two requests really overlap
   const s = load(); s.calls = s.calls || [];
   const path = u.pathname.replace('/api/v1', ''); const q = Object.fromEntries(u.searchParams);
   const body = opts.body ? JSON.parse(opts.body) : null; const m = (opts.method || 'GET').toUpperCase();

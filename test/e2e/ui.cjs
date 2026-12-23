@@ -18,11 +18,13 @@ const modal = async (p, accept = true) => { await p.waitForSelector('#ov-modal:n
   await sp.fill('[data-f="qty"]', '1'); await sp.fill('[data-f="unitPrice"]', '21400');
   await sp.fill('#q-tax', '0105555555554'); await sp.waitForTimeout(1800);
   ok((await sp.inputValue('#q-company')) !== '' && (await sp.inputValue('#q-client')) === 'C14888', 'tax ID lookup fills company + PEAK client code: ' + (await sp.inputValue('#q-company')));
-  await sp.click('#q-submit'); await sp.waitForTimeout(300); ok((await sp.textContent('#q-msg')).trim().length > 0, 'QT: missing fields message → ' + (await sp.textContent('#q-msg')).trim().slice(0, 70));
+  // What is missing is said in red under its own field, one at a time (request.html fieldError), not under the button.
+  const said = () => sp.$$eval('.err-line', (es) => es.filter((e) => e.offsetParent).map((e) => e.textContent.trim()).join(' '));
+  await sp.click('#q-submit'); await sp.waitForTimeout(300); ok(/CRM-OPP/.test(await said()) && await sp.$eval('#q-opp [aria-invalid="true"]', (e) => e === document.activeElement).catch(() => false), 'QT: missing fields message, cursor put in that field → ' + (await said()).slice(0, 70));
   await sp.selectOption('#q-deal', { index: 1 }).catch(() => {});
   await sp.click('#q-opp .od >> nth=0').catch(() => {}); await sp.keyboard.type('202600555');
   await sp.fill('#q-date', '2026-11-16'); await sp.fill('#q-term', '30'); await sp.selectOption('#q-wht', '0'); await sp.fill('#q-email', 'buyer@example.com');
-  for (let i = 0; i < 6; i++) { await sp.click('#q-submit'); await sp.waitForTimeout(350); if (await sp.isVisible('#ov-modal:not([hidden])')) break; const m = (await sp.textContent('#q-msg')).trim(); if (i === 5) ok(false, 'QT form still blocked: ' + m); if (/Business Unit|กลุ่ม|เลือก/.test(m)) { for (const sel of await sp.$$('#q-cls select')) { const o = await sel.$$eval('option', (os) => os.filter((x) => x.value).map((x) => x.value)); if (o.length && !(await sel.inputValue())) await sel.selectOption(o[0]); } } }
+  for (let i = 0; i < 6; i++) { await sp.click('#q-submit'); await sp.waitForTimeout(350); if (await sp.isVisible('#ov-modal:not([hidden])')) break; const m = (await said()) + (await sp.textContent('#q-msg')).trim(); if (i === 5) ok(false, 'QT form still blocked: ' + m); if (/Business Unit|กลุ่ม|เลือก/.test(m)) { for (const sel of await sp.$$('#q-cls select')) { const o = await sel.$$eval('option', (os) => os.filter((x) => x.value).map((x) => x.value)); if (o.length && !(await sel.inputValue())) await sel.selectOption(o[0]); } } }
   ok(/ยืนยัน/.test(await modal(sp, true)), 'QT: confirm dialog');
   await sp.waitForSelector('.done-card', { timeout: 10000 }).catch(() => {}); ok(await sp.isVisible('.done-card'), 'QT sent from the form'); await shot(sp, 'ui-qt-done');
   const rq = db().Requests.filter((r) => r.requestedBy === 'benz@globish.co.th').pop();

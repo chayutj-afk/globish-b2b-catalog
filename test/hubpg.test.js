@@ -118,12 +118,19 @@ test('writeChecked catches a lost status write the same way', async () => {
 });
 
 // ---------------------------------------------------------------- sheet copy, resync, import, pull (sheet API stubbed)
-function stubbed({ pg = true, sheetValues = {}, layout = {}, ranges = {} } = {}) {
+function stubbed({ pg = true, sheetValues = {}, layout = {}, ranges = {}, grid = null } = {}) {
   const hub = fresh(pg ? 'pg' : 'sheet');
   process.env.HUB_SHADOW = 'on'; process.env.HUB_SHEET_ID = 'SHEET'; process.env.GOOGLE_PRIVATE_KEY = 'k';
   const calls = [];
   const api = async (p, o = {}) => {
     calls.push({ p: decodeURIComponent(p), m: o.method || 'GET', body: o.body });
+    // grid: { tab: rowCount }: a write below the last row is refused like the real API; appendDimension adds rows.
+    if (grid) {
+      if (p.startsWith('?fields=')) return { sheets: Object.keys(grid).map((t, i) => ({ properties: { sheetId: i * 7, title: t, gridProperties: { rowCount: grid[t] } } })) };
+      if (p === ':batchUpdate') { const a = o.body.requests[0].appendDimension; if (grid.locked) throw new Error('You are trying to edit a protected cell or object.'); grid[Object.keys(grid)[a.sheetId / 7]] += a.length; return {}; }
+      const ranges = o.body && o.body.data ? o.body.data.map((d) => d.range) : [(/^\/values\/([^?]+?)(:clear)?(\?|$)/.exec(decodeURIComponent(p)) || [])[1]].filter(Boolean);
+      for (const r of o.method && o.method !== 'GET' ? ranges : []) { const [t, a1] = r.split('!'); const top = Math.max(...a1.match(/\d+/g).map(Number)); if (top > grid[t]) throw new Error(`Range (${r}) exceeds grid limits. Max rows: ${grid[t]}, max columns: 62`); }
+    }
     if (/values:batchGet/.test(p)) { const rs = [...decodeURIComponent(p).matchAll(/ranges=([^&]+)/g)].map((x) => x[1]); return { valueRanges: rs.map((r) => ({ values: ranges[r] || [] })) }; }
     const m = /\/values\/([A-Za-z]+)!A2:/.exec(decodeURIComponent(p));
     if (m && (o.method || 'GET') === 'GET') return { values: sheetValues[m[1]] || [] };
@@ -181,6 +188,52 @@ test('resync: whole tab from the database, formula columns null, clears only inp
   const clears = calls.filter((c) => /:clear/.test(c.p)).map((c) => c.p.replace(/^\/values\//, '').replace(/:clear$/, ''));
   assert.deepStrictEqual(clears, ['Invoices!A4:Z', 'Invoices!AO4:BJ']);
   done();
+});
+
+test('a full tab gets more rows by itself: the row is copied, the tab is not marked, and the next write needs no extra call', async () => {
+  const grid = { Users: 5, SyncLog: 2 };
+  const { impl, calls, done } = stubbed({ grid });
+  await impl.appendRows('SyncLog', [{ at: 't1', event: 'a' }]); await impl.flush();
+  assert.ok(!calls.some((c) => c.p === ':batchUpdate'), 'a write that fits adds nothing');
+  await impl.appendRows('SyncLog', [{ at: 't2', event: 'b' }, { at: 't3', event: 'c' }]); await impl.flush();
+  assert.deepStrictEqual(calls.filter((c) => c.p === ':batchUpdate').map((c) => c.body.requests), [[{ appendDimension: { sheetId: 7, dimension: 'ROWS', length: 1002 } }]], 'rows added at the end of that tab only');
+  assert.strictEqual(grid.SyncLog, 1004); assert.strictEqual(grid.Users, 5);
+  const last = calls[calls.length - 1];
+  assert.deepStrictEqual(last.body.data.map((d) => d.range), ['SyncLog!A3:E3', 'SyncLog!A4:E4'], 'the refused write is sent again');
+  assert.deepStrictEqual(await impl.dirtyTabs(), []);
+  const n = calls.length;
+  await impl.appendRows('SyncLog', [{ at: 't4', event: 'd' }]); await impl.flush();
+  assert.strictEqual(calls.length, n + 1);
+  done();
+});
+
+test('resync of a tab longer than the sheet adds the missing rows; a workbook that refuses new rows marks the tab with the reason', async () => {
+  const grid = { Users: 100, SyncLog: 3 };
+  const s = stubbed({ grid });
+  process.env.HUB_SHADOW = 'off';
+  await s.impl.appendRows('SyncLog', Array.from({ length: 10 }, (_, i) => ({ at: 't' + i, event: 'e' })));
+  process.env.HUB_SHADOW = 'on';
+  assert.strictEqual(await s.impl.resyncTab('SyncLog'), 10);
+  assert.strictEqual(grid.SyncLog, 1011);
+  assert.strictEqual(s.calls.filter((c) => c.m === 'PUT').length, 2, 'refused once, then written');
+  s.done();
+  const l = stubbed({ grid: { SyncLog: 1, locked: true } });
+  await l.impl.appendRows('SyncLog', [{ at: 't1', event: 'a' }]); await l.impl.flush();
+  const d = await l.impl.dirtyTabs();
+  assert.strictEqual(d.length, 1); assert.match(d[0].reason, /protected/);
+  assert.strictEqual((await l.impl.readTable('SyncLog')).length, 1, 'the row itself is safe in the database');
+  l.done();
+});
+
+test('a refusal about something other than the row count adds nothing', async () => {
+  const { keepRoom } = require('../lib/sheetgrid');
+  const calls = [];
+  const api = async (p) => { calls.push(p); return { sheets: [{ properties: { sheetId: 1, title: 'Users', gridProperties: { rowCount: 500 } } }] }; };
+  let sent = 0;
+  await assert.rejects(keepRoom(api, 'Users', 20, async () => { sent++; throw new Error('Range (Users!ZZ2) exceeds grid limits. Max rows: 500, max columns: 12'); }), /ZZ2/);
+  assert.strictEqual(sent, 1); assert.strictEqual(calls.length, 1, 'looked once, changed nothing');
+  await assert.rejects(keepRoom(api, 'Users', 20, async () => { throw new Error('Quota exceeded'); }), /Quota/);
+  assert.strictEqual(calls.length, 1, 'other errors do not even look');
 });
 
 test('resync refuses: empty database tab, sheet copy off, or app still on the sheet', async () => {

@@ -1,6 +1,8 @@
 #!/bin/bash
 # Local stand-in for production: mock Revenue Hub (JSON file) + fake PEAK (fakepeak.cjs), PEAK_MODE=prod.
-#   test/e2e/start.sh && node test/e2e/dealtype.cjs; test/e2e/start.sh && node test/e2e/api.cjs && node test/e2e/ui.cjs && node test/e2e/crawl.cjs && node test/e2e/fuzz.cjs
+# Every suite starts on a fresh server and seed (api.cjs, for one, marks INVs paid that ui.cjs expects open):
+#   for t in api ui dealtype crawl fuzz; do test/e2e/start.sh && node test/e2e/$t.cjs; done
+# On Postgres the same with start-pg.sh and E2E_DB=pg. One at a time: they share port 3950.
 R="$(cd "$(dirname "$0")" && pwd)"; D=/tmp/sales-desk-e2e; mkdir -p $D /tmp/sales-desk-e2e-shots
 pkill -f "dev-server.mjs 3950" 2>/dev/null
 node "$R/seed.cjs" $D/db.json && cp "$R/peak-seed.json" $D/peak.json

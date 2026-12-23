@@ -48,6 +48,9 @@ global.fetch = async (url, opts = {}) => {
   // Like PEAK: only the newest Client-Token works; an older one answers 600.
   if (path !== '/ClientToken' && (opts.headers || {})['Client-Token'] !== 'tok' + (s.tok || 0)) { save(s); return json({ PeakError: { resCode: '600', resDesc: 'Invalid Client Token' } }); }
   if (path === '/ClientToken') { s.tok = (s.tok || 0) + 1; out = { PeakClientToken: { token: 'tok' + s.tok, resCode: '200' } }; }
+  // Faults of the date-range lists: '429' = always rate limited, 'outside' = the INV list ignores the dates.
+  else if (q.dateStart && s.listFault === '429') { save(s); return new Response('{"policy":"e2e"}', { status: 429, headers: { 'retry-after': '0.2' } }); }
+  else if (q.dateStart && s.listFault === 'outside' && path === '/Invoices') out = { PeakInvoices: { resCode: '200', invoices: [{ id: 'out1', code: 'IV-OUT1', status: 'Approve', issuedDate: '20240105', preTaxAmount: 1, netAmount: 1 }] } };
   else if (m === 'GET' && path === '/Contacts' && q.code) out = { PeakContacts: { resCode: '200', contacts: s.contacts.filter((c) => c.code === q.code) } };
   else if (m === 'GET' && path === '/Contacts') out = { PeakContacts: { resCode: '200', contacts: s.contacts.filter((c) => c.taxNumber === q.taxId && (!q.branchCode || (c.branchCode || '00000') === q.branchCode)) } };
   else if (m === 'POST' && path === '/Contacts') {

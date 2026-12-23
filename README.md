@@ -9,7 +9,7 @@
   - ชีตเป็นสำเนาสำรอง แอปเขียนตามให้ในเบื้องหลัง (`HUB_SHADOW=off` = ไม่เขียน ใช้กับ Preview และเทสต์) แท็บที่เขียนตามไม่สำเร็จจะถูกซ่อมทั้งแท็บโดย cron วันละครั้ง หรือปุ่ม "🔧 ซ่อมสำเนาในชีต" (admin) บนแผงสุขภาพข้อมูลหน้าแรก
   - แท็บตั้งค่าที่ฝ่ายบัญชีแก้ในชีต (Products, Components, Lists, DescTemplates) ดึงเข้าแอปด้วยปุ่ม "⬇ ดึงค่าตั้งค่าจากชีต" (admin + บัญชี) หรือ cron วันละครั้ง ถ้าแท็บในชีตหายไปเกินครึ่งจะไม่ดึง
   - ย้ายครั้งเดียว: `PATCH /api/users { action: 'db_import' }` (เฉพาะ `OWNER_EMAILS`, ขณะแอปยังเป็นโหมดชีต, ไม่ทับข้อมูลถ้าไม่ส่ง force) แล้วตั้ง `HUB_MODE=pg` และ redeploy; ดูจำนวนแถวด้วย `db_status`
-  - ทดสอบในเครื่องบน Postgres: `test/e2e/start-pg.sh` (PGlite) แล้วรันชุดเดิมด้วย `E2E_DB=pg node test/e2e/api.cjs`
+  - ทดสอบในเครื่องบน Postgres: `test/e2e/start-pg.sh` (PGlite) แล้วรันชุดเดิมด้วย `E2E_DB=pg node test/e2e/api.cjs` เริ่ม server ใหม่ก่อนทุกชุด (`for t in api ui dealtype crawl fuzz; do test/e2e/start-pg.sh && E2E_DB=pg node test/e2e/$t.cjs; done`) เพราะ api แก้ข้อมูล seed ที่ ui ใช้
 
 Vercel แผน Hobby ให้ deploy ได้ไม่เกิน 12 serverless functions (ไฟล์ใน `api/`): ฟีเจอร์ใหม่ให้เพิ่มเป็น `?view=` หรือ `action` ในไฟล์เดิม ไม่เพิ่มไฟล์ใหม่ใน `api/`
 

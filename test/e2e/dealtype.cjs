@@ -1,7 +1,7 @@
 // B2B deal type (REQ v3) through the running app: PEAK history pull (fake PEAK), QT preview, H2 recompute (S6),
 // void recompute, Tax ID hygiene on AR (S5) and the monthly drill-down export (S7).
 // Fresh server first:  test/e2e/start.sh && node test/e2e/dealtype.cjs   (pg: start-pg.sh, E2E_DB=pg)
-const { call, ok, db, peak, setPeak, done } = require('./lib.cjs');
+const { call, ok, db, peak, setPeak, hook, done, T: T9 } = require('./lib.cjs');
 const BEE = 'bee@globish.co.th', ACCT = 'acct@globish.co.th', ADMIN = 'admin@globish.co.th', BENZ = 'benz@globish.co.th';
 const KEY = 'e2e-revenue-export-key-0123456789';
 const T = '0105540000033'; // seed: B2B INVs 01/05/2025, 05/09/2026, 20/10/2026, 02/11/2026 and one B2C INV 09/08/2026
@@ -144,5 +144,46 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
   for (const m of ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']) { [s, j] = await exp(m, X8); ok(s === 200 && j.rows.every((r) => r.ivNo), 'export ' + m + ': 200, no blank row'); }
   [s, j] = await dbp('db_history_coverage'); ok(s === 200, 'coverage report 200 ' + s);
   ok(!db().SyncLog.some((l) => l.event === 'refresh_failed'), 'no failed deal type run in the log');
+
+  console.log('── D10. an INV cancelled through an edit request, or issued again under its number: the next deal follows at once');
+  const NL = 'New Logo', RE = 'Recurring/Expansion', TV = '0105500000999', fs = require('fs'), F = '/tmp/sales-desk-e2e/db.json';
+  const V = (id, date, amt) => ({ ivNo: 'IV-2026' + id, peakIvId: 'v' + id, issueDate: date, segment: 'B2B', docStatus: 'Active', preVat: amt, taxId: TV, clientCode: 'CV', company: 'ลูกค้า V', qtNo: 'QO-V' + id, creditTermDays: 30, whtRate: '0', source: 'app' });
+  const v1 = V('0800101', '05/08/2026', 10000), v2 = V('1000102', '05/10/2026', 20000), v9 = V('1100900', '20/11/2026', 10000);
+  const pk = (r, o = {}) => ({ id: r.peakIvId, code: r.ivNo, status: 'Approve', isVoid: 0, contactCode: 'CV', issuedDate: r.issueDate.split('/').reverse().join(''), preTaxAmount: r.preVat, netAmount: r.preVat * 1.07, remainAmount: r.preVat * 1.07, products: [], ...o });
+  const setV = async (edit) => {
+    db(); const x = JSON.parse(fs.readFileSync(F, 'utf8')); const enc = (t, r) => T9[t].map((c) => String(r[c] ?? '')); const isV = (no) => [v1, v2, v9].some((r) => r.ivNo === no);
+    x.Invoices = x.Invoices.filter((r) => !isV(String(r[T9.Invoices.indexOf('ivNo')] || '').replace(/^'/, ''))).concat([v1, v2, v9].map((r) => enc('Invoices', r)));
+    x.EditRequests = (x.EditRequests || []).concat([enc('EditRequests', { editId: edit, createdAt: '20/12/2026 10:00', requestedBy: BEE, salesName: 'Bee', docType: 'INV', docNo: v1.ivNo, company: 'ลูกค้า V', reason: 'x', status: 'new' })]);
+    fs.writeFileSync(F, JSON.stringify(x));
+    setPeak((p) => { p.invoices = p.invoices.filter((d) => !/^v\d/.test(d.id)).concat([v1, v2, v9].map((r) => pk(r))); if (!p.contacts.some((c) => c.code === 'CV')) p.contacts.push({ id: 'cV', code: 'CV', name: 'ลูกค้า V', taxNumber: TV, branchCode: '00000' }); });
+    await dbp('db_dealtype_recompute', { dryRun: false });
+  };
+  const kill = () => setPeak((p) => Object.assign(p.invoices.find((d) => d.id === v1.peakIvId), { status: 'Voided', isVoid: 1 }));
+  const voidHook = () => hook('invoice', { PeakInvoices: { invoices: [peak().invoices.find((d) => d.id === v1.peakIvId)] }, eventType: 'Void' });
+  const mine = (from) => logs().slice(from).filter((l) => l.ivNo === v2.ivNo).map((l) => [l.previousDealType, l.dealType, l.reason, l.trigger].join(' | '));
+  for (const [ed, how] of [['ED-DT1', { voidReissue: true }], ['ED-DT2', { replacedBy: v9.ivNo }]]) {
+    await setV(ed); const n = logs().length, t0 = ar(v2.ivNo).dealType; kill();
+    [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'edit_done', editId: ed, ...how });
+    ok(s === 200 && t0 === RE && ar(v2.ivNo).dealType === NL && mine(n).join() === `${RE} | ${NL} | void:${v1.peakIvId} | void`, `${Object.keys(how)[0]}: ${t0} → ${ar(v2.ivNo).dealType} before the void webhook ` + JSON.stringify([j.error, mine(n)]));
+    [s, j] = await voidHook(); ok(s === 200 && ar(v2.ivNo).dealType === NL && mine(n).length === 1, 'then the void webhook: still New Logo, no second log entry');
+  }
+  await setV('ED-DT3'); const n3 = logs().length; kill(); await voidHook(); const t3 = ar(v2.ivNo).dealType;
+  setPeak((p) => { p.invoices.push(pk(v1, { id: 'v9990001' })); });
+  [s, j] = await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'ar_refresh', ivNo: v1.ivNo });
+  ok(s === 200 && t3 === NL && ar(v1.ivNo).docStatus === 'Active' && ar(v1.ivNo).peakIvId === 'v9990001' && ar(v2.ivNo).dealType === RE && mine(n3)[1] === `${NL} | ${RE} | prior-added:v9990001 | reissue`, `issued again, same number, date and amount, "update from PEAK": ${t3} → ${ar(v2.ivNo).dealType} ` + JSON.stringify([j.error, mine(n3)]));
+  await call(ACCT, 'PATCH', '/api/invoice-requests', { action: 'ar_refresh', ivNo: v1.ivNo }); [s, j] = await dbp('db_dealtype_recompute', { dryRun: false });
+  ok(mine(n3).length === 2 && j.recompute.changed === 0, 'pressed again and recomputed: nothing more changes ' + JSON.stringify([mine(n3).length, j.recompute.changed]));
+
+  console.log('── D11. a pull that fails: the PEAK calls told (error, SyncLog) = the calls sent, and none is sent later');
+  setPeak((p) => { p.creditNotes = p.creditNotes.concat(Array.from({ length: 250 }, (_, i) => ({ id: 'm' + i, code: 'CN-2025020' + i, status: 'Approve', isVoid: 0, contactCode: 'CV', issuedDate: '202502' + String(1 + (i % 28)).padStart(2, '0'), preTaxAmount: 100, netAmount: 107 }))); });
+  const nH = db().PeakHistory.length;
+  for (const [fault, re] of [['outside', /นอกช่วงวันที่/], ['429', /429/]]) {
+    setPeak((p) => { p.listFault = fault; }); const c0 = peak().calls.length;
+    [s, j] = await dbp('db_peak_history', { from: '2025-02-01', to: '2025-02-28' }); await new Promise((r) => setTimeout(r, 1500));
+    const sent = peak().calls.length - c0, told = Number((/ไปแล้ว (\d+) ครั้ง/.exec(j.error) || [])[1]), l = db().SyncLog.filter((x) => x.event === 'history_pull_failed').pop();
+    ok(s >= 400 && re.test(j.error) && told === sent && l && l.detail.includes(`PEAK ${sent} calls`) && db().PeakHistory.length === nH, `${fault}: ${s}, told ${told} = sent ${sent}, nothing stored · ${l && l.detail}`);
+  }
+  setPeak((p) => { p.listFault = ''; });
+  ok(!db().SyncLog.some((l) => l.event === 'refresh_failed'), 'still no failed deal type run in the log');
   done();
 })().catch((e) => { console.error('CRASH', e); ok(false, 'CRASH: ' + e.message); done(); process.exitCode = 1; });

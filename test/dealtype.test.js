@@ -530,7 +530,7 @@ async function withPeak(answer, fn) {
     const u = new URL(String(url));
     sent.push(u.pathname.split('/').pop());
     if (u.pathname.endsWith('/ClientToken')) return new Response(JSON.stringify({ PeakClientToken: { token: 't', resCode: '200' } }));
-    const a = answer(u.pathname.split('/').pop(), u.searchParams, sent.length);
+    const a = await answer(u.pathname.split('/').pop(), u.searchParams, sent.length);
     return a instanceof Response ? a : new Response(JSON.stringify(a));
   };
   try { await fn(sent); } finally { global.fetch = realFetch; peak._test.reset(); for (const k of ['PEAK_MODE', 'PEAK_CONNECT_ID', 'PEAK_USER_TOKEN', 'PEAK_PASSWORD']) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; } }
@@ -648,4 +648,119 @@ test('approve: the INV is saved, the request is iv_issued and Sales are told bef
     assert.equal(saved.ivNo, arg.ivNo); assert.equal(saved.dealTypeBasis || '', '', 'not guessed as New Logo from an unreadable history');
     assert.ok((await hub.readTable('SyncLog')).some((l) => l.event === 'refresh_failed' && /db down/.test(l.detail)));
   } finally { dt.after = orig.after; notify.chat = orig.chat; hub.readTable = orig.read; }
+});
+
+// The calls told when a pull fails (error message and SyncLog) = the requests really sent, and nothing is sent afterwards.
+// lag: how long PEAK takes to answer an INV / a credit note list, so each side gets to fail first, or while the other waits.
+async function failedPull(answer, lag) {
+  fs.writeFileSync(process.env.HUB_MOCK_FILE, '{}');
+  let out;
+  await withPeak(async (path, q) => { await new Promise((r) => setTimeout(r, lag[path] || 0)); return answer(path, q); }, async (sent) => {
+    const error = await ph.pull('2025-02-01', '2025-02-28').then(() => assert.fail('the pull must fail'), (e) => e);
+    const atError = sent.length;
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(sent.length, atError, 'nothing is sent after the error');
+    const log = (await hub.readTable('SyncLog')).at(-1);
+    out = { error, sent, told: Number(/ไปแล้ว (\d+) ครั้ง/.exec(error.message)[1]), logged: Number(/PEAK (\d+) calls/.exec(log.detail)[1]) };
+    assert.equal(log.event, 'history_pull_failed');
+    assert.equal(out.told, sent.length, JSON.stringify([out.told, sent])); assert.equal(out.logged, sent.length);
+  });
+  assert.equal((await hub.readTable('PeakHistory')).length, 0);
+  return out;
+}
+const many = (path, n, q) => Array.from({ length: n }, (_, i) => inv(path[0] + i, '202502' + String(1 + (i % 28)).padStart(2, '0'))).slice((q.get('page') - 1) * 10, q.get('page') * 10);
+
+test('failed pull: one list is out of the dates → the other (250 documents) stops; calls told = calls sent', async (t) => {
+  for (const [bad, long] of [['Invoices', 'CreditNotes'], ['CreditNotes', 'Invoices']]) for (const lag of [{}, { [bad]: 40, [long]: 5 }, { [bad]: 5, [long]: 40 }]) {
+    const { error, sent, told } = await failedPull((path, q) => listOf(path, path === bad ? [inv('out1', '20240105')] : many(path, 250, q)), lag);
+    t.diagnostic(`${bad} fails, lag ${JSON.stringify(lag)}: told ${told}, sent ${sent.length}`);
+    assert.equal(error.status, 409); assert.match(error.message, /นอกช่วงวันที่มา \(IV-out1 20240105\)/);
+    assert.equal(sent.filter((x) => x === bad).length, 1); assert.ok(sent.filter((x) => x === long).length < 20, 'the long list does not run to its end: ' + sent.length);
+  }
+});
+
+test('failed pull: PEAK answers 429 all the time → both lists stop; calls told = calls sent', async (t) => {
+  const limited = () => new Response(JSON.stringify({ policy: 'x', retryAfterSeconds: 0.02 }), { status: 429 });
+  for (const lag of [{}, { Invoices: 15 }, { CreditNotes: 15 }]) {
+    const { error, sent, told } = await failedPull(limited, lag);
+    t.diagnostic(`429, lag ${JSON.stringify(lag)}: told ${told}, sent ${sent.length}`);
+    assert.match(error.message, /429/); assert.ok(sent.length <= 9, 'token + 4 tries a side at most: ' + sent.length);
+  }
+  // Only one list is limited: the other, long one stops as well.
+  const { sent } = await failedPull((path, q) => (path === 'Invoices' ? limited() : listOf(path, many(path, 250, q))), { CreditNotes: 10 });
+  assert.equal(sent.filter((x) => x === 'Invoices').length, 4); assert.ok(sent.filter((x) => x === 'CreditNotes').length < 25);
+});
+
+// Two INVs of one customer: V1 (05/08) then V2 (05/10). V2 is Recurring/Expansion only while V1 counts.
+const V1 = { ivNo: 'IV-20260800101', peakIvId: 'v1', issueDate: '05/08/2026', segment: 'B2B', docStatus: 'Active', preVat: 10000, taxId: '0105500000999', clientCode: 'CV', company: 'ลูกค้า V', qtNo: 'QO-V1', ivRequestId: 'IVR-V1', creditTermDays: 30, whtRate: '0' };
+const V2 = { ...V1, ivNo: 'IV-20261000102', peakIvId: 'v2', issueDate: '05/10/2026', preVat: 20000, qtNo: 'QO-V2', ivRequestId: 'IVR-V2' };
+const pkV = (o = {}) => ({ id: 'v1', code: V1.ivNo, status: 'Approve', isVoid: 0, contactCode: 'CV', issuedDate: '20260805', dueDate: '20260904', preTaxAmount: 10000, netAmount: 10700, ...o });
+const VOID = { status: 'Voided', isVoid: 1 };
+const peakOf = (docs) => (path, q) => (path === 'Invoices' ? { PeakInvoices: { resCode: '200', invoices: docs.filter((d) => (q.get('id') ? d.id === q.get('id') : d.code === q.get('code'))) } } : { PeakContacts: { resCode: '200', contacts: [] } });
+async function seedV(extra = []) {
+  fs.writeFileSync(process.env.HUB_MOCK_FILE, '{}');
+  await hub.appendRows('Invoices', clone([V1, V2, ...extra]));
+  await hub.appendRows('InvoiceRequests', [{ ivRequestId: 'IVR-V1', status: 'iv_issued', peakIvNo: V1.ivNo, peakIvId: 'v1', amountPreVat: 10000 }]);
+  await hub.appendRows('EditRequests', [{ editId: 'ED-1', status: 'new', docType: 'INV', docNo: V1.ivNo, refId: 'IVR-V1', company: 'ลูกค้า V', requestedBy: 'bee@globish.co.th' }]);
+  await dt.refresh({ range: H2 });
+  assert.equal((await byNo()).get(V2.ivNo).dealType, dt.REC); assert.equal((await logRows()).length, 0);
+}
+
+test('INV cancelled through an edit request (replaced, or "ask again"): the next deal is New Logo at once, last and logged; the void webhook adds nothing', async () => {
+  const handler = require('../api/invoice-requests'), notify = require('../lib/notify'), { sign } = require('../lib/session');
+  const was = { secret: process.env.AUTH_SECRET, owners: process.env.OWNER_EMAILS }, orig = { chat: notify.chat, after: dt.after };
+  Object.assign(process.env, { AUTH_SECRET: 'unit-secret-unit-secret-unit-secret-1234', OWNER_EMAILS: 'admin@globish.co.th' });
+  const patch = async (body) => {
+    const out = {}; const res = { setHeader() {}, status(c) { out.status = c; return res; }, json(o) { out.body = o; return res; } };
+    await handler({ method: 'PATCH', query: {}, headers: { cookie: 'gc_session=' + sign({ email: 'admin@globish.co.th', name: 'a', exp: Date.now() + 6e4 }), host: 'localhost', origin: 'http://localhost', 'x-forwarded-proto': 'http' }, body }, res);
+    return out;
+  };
+  const steps = [];
+  notify.chat = async () => { steps.push('chat'); };
+  dt.after = async (...a) => { steps.push('after', (await hub.readTable('EditRequests'))[0].status, (await hub.readTable('InvoiceRequests'))[0].status); return orig.after(...a); };
+  try {
+    const V9 = { ...V1, ivNo: 'IV-20261100900', peakIvId: 'v9', issueDate: '20/11/2026', preVat: 10000, qtNo: 'QO-V9', ivRequestId: 'IVR-V9' };
+    for (const how of [{ voidReissue: true }, { replacedBy: V9.ivNo }]) {
+      await seedV([V9]); steps.length = 0;
+      const docs = [pkV(VOID)];
+      await withPeak(peakOf(docs), async () => {
+        const out = await patch({ action: 'edit_done', editId: 'ED-1', ...how });
+        assert.equal(out.status, 200, JSON.stringify(out.body));
+        assert.deepEqual(steps, ['chat', 'after', 'done', 'iv_void'], 'the deal type runs after everything is saved and Sales are told');
+        const rows = await byNo(), log = await logRows();
+        assert.equal(rows.get(V1.ivNo).docStatus, how.replacedBy ? 'Replaced' : 'Cancelled');
+        assert.equal(rows.get(V2.ivNo).dealType, dt.NEW); assert.equal(rows.get(V2.ivNo).priorIvNo, '');
+        assert.deepEqual(log.map((l) => [l.ivNo, l.previousDealType, l.dealType, l.reason, l.trigger]), [[V2.ivNo, dt.REC, dt.NEW, 'void:v1', 'void']]);
+        await require('../lib/peaksync').syncInvoice(docs[0]); // what the void webhook does, later
+        assert.equal((await byNo()).get(V2.ivNo).dealType, dt.NEW); assert.equal((await logRows()).length, 1);
+      });
+    }
+    // The deal type step failing never fails the request.
+    await seedV(); const read = hub.readTable;
+    hub.readTable = async (t, o) => { if (t === 'PeakHistory') throw new Error('db down'); return read(t, o); };
+    try { await withPeak(peakOf([pkV(VOID)]), async () => { assert.equal((await patch({ action: 'edit_done', editId: 'ED-1', voidReissue: true })).status, 200); }); } finally { hub.readTable = read; }
+    assert.equal((await hub.readTable('EditRequests'))[0].status, 'done');
+    assert.ok((await hub.readTable('SyncLog')).some((l) => l.event === 'refresh_failed'));
+  } finally {
+    notify.chat = orig.chat; dt.after = orig.after;
+    for (const [k, v] of [['AUTH_SECRET', was.secret], ['OWNER_EMAILS', was.owners]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
+test('INV issued again in PEAK under the same number, date and amount: after "update from PEAK" the next deal is Recurring/Expansion again, logged once', async () => {
+  const { refreshFromPeak } = require('../api/invoice-requests');
+  await seedV();
+  const docs = [pkV(VOID)];
+  await withPeak(peakOf(docs), async () => {
+    await refreshFromPeak(V1.ivNo); // the void
+    assert.equal((await byNo()).get(V2.ivNo).dealType, dt.NEW);
+    docs.push(pkV({ id: 'v1b' }));
+    const out = await refreshFromPeak(V1.ivNo);
+    assert.ok(out.changes.some((c) => /ออกใหม่ใน PEAK เลขเดิม/.test(c))); assert.deepEqual(Object.keys(out), ['changes', 'status']);
+    const rows = await byNo();
+    assert.deepEqual([rows.get(V1.ivNo).docStatus, rows.get(V1.ivNo).peakIvId], ['Active', 'v1b']);
+    assert.equal(rows.get(V2.ivNo).dealType, dt.REC); assert.equal(rows.get(V2.ivNo).priorIvNo, V1.ivNo);
+    await refreshFromPeak(V1.ivNo); // pressed again: nothing moves
+    assert.deepEqual((await logRows()).map((l) => [l.ivNo, l.dealType, l.reason, l.trigger]), [[V2.ivNo, dt.NEW, 'void:v1', 'void'], [V2.ivNo, dt.REC, 'prior-added:v1b', 'reissue']]);
+  });
 });

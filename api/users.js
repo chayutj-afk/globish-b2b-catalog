@@ -86,7 +86,7 @@ async function dbAction(me, b) {
     if (!owners.includes(String(me.email).toLowerCase())) deny('เฉพาะเจ้าของระบบ (OWNER_EMAILS)');
     const day = (v) => String(v || '').trim().slice(0, 10);
     if (b.action === 'db_peak_history') {
-      const out = await require('../lib/peakhistory').pull(day(b.from), day(b.to), { dryRun: b.dryRun === true });
+      const out = await require('../lib/peakhistory').pull(day(b.from), day(b.to), { dryRun: b.dryRun === true, maxCalls: b.maxCalls ?? undefined });
       return { history: out };
     }
     const dealtype = require('../lib/dealtype');

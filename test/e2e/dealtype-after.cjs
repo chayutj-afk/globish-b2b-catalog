@@ -9,7 +9,11 @@ const seedDb = (tables) => { const x = JSON.parse(fs.readFileSync(R + '/db.json'
 const A = require('./after-paths.cjs')({ call, db, peak, setPeak, seedDb });
 const lines = () => fs.readFileSync(TRACE, 'utf8').split('\n').filter(Boolean);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const steps = (event) => db().SyncLog.filter((l) => l.source === 'dealtype' && l.event === event).length;
+// The one line the step left: how many there are, and does it name the INV and its deal.
+const line = (event) => db().SyncLog.filter((l) => l.source === 'dealtype' && l.event === event);
+const steps = (event) => line(event).length;
+const says = (p, event) => (A.named(p, line(event)[0]) ? '' : ` · INV and deal not named: ${JSON.stringify(line(event)[0] || null)}`);
+const owed = async () => { const [s, j] = await call('admin@globish.co.th', 'GET', '/api/users?view=health&fresh=1'); return s === 200 && j.dealType ? j.dealType.refreshTimeout : `health ${s}`; };
 const none = (list) => (list && !list.length ? '' : ` · missing: ${list || 'the step never started'}`);
 
 // Send the request with a fault in the step and look at what is stored and sent while the step is still running.
@@ -31,10 +35,15 @@ async function start(p, step) {
   for (const [name, p] of Object.entries(A.PATHS)) {
     let r = await (await start(p, { hang: true, cap: 400 })).answer(5000), left = A.missing(p);
     ok(r.status === 200 && r.ms < 2500 && r.waiting && !r.waiting.length && !left.length && steps('refresh_timeout') === 1, `${name} · stuck: 200 at the limit (${r.ms} ms), all there while it waits${none(r.waiting)}, SyncLog refresh_timeout`);
+    ok(!says(p, 'refresh_timeout'), `${name} · stuck: the line names the INV and its deal${says(p, 'refresh_timeout')}`);
+    const before = await owed();
     await A.nextRun();
     ok(A.typesOk(p), `${name} · the next run computes what the stuck one did not`);
+    const after = await owed();
+    ok(before === 1 && after === 0, `${name} · health: ${before} run waiting to be caught up, then ${after}`);
     r = await (await start(p, { fail: true })).answer(5000); left = A.missing(p);
     ok(r.status === 200 && A.inOrder(p, lines()) && !left.length && steps('refresh_failed') === 1, `${name} · failing: 200, save → SyncLog → chat → after()${none(left)}`);
+    ok(!says(p, 'refresh_failed'), `${name} · failing: the line names the INV and its deal${says(p, 'refresh_failed')}`);
     r = await (await start(p, { dbGone: true })).answer(5000); left = A.missing(p);
     ok(r.status === 200 && !left.length, `${name} · database gone as it starts: ${r.status}${none(left)}`);
   }

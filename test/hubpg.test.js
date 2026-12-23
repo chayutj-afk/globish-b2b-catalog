@@ -357,3 +357,26 @@ test('pg: readTable where gives only the matching rows, with their own row numbe
   assert.deepStrictEqual((await hub.readTable('SyncLog', { where: { source: 'dealtype', event: "x' OR 1=1 --" } })), []);
   assert.strictEqual((await hub.readTable('SyncLog', { where: { source: 'dealtype', reference: "IV-1,o'k" } })).length, 1);
 });
+
+// The lease of lib/peakhistory.js on a real database: the row numbers Postgres gives decide which of two pulls goes on.
+test('pg: of PEAK history pulls sent at the same moment one goes on, the others are refused before PEAK is asked', async () => {
+  const hub = fresh('pg'), peak = require('../lib/peak'), was = { ...peak }, asked = [];
+  for (const k of Object.keys(require.cache)) if (/lib[\\/](peakhistory|dealtype)\.js$/.test(k)) delete require.cache[k];
+  const ph = require('../lib/peakhistory');
+  const docs = Array.from({ length: 8 }, (_, i) => ({ id: 'z' + i, code: 'IV-z' + i, issuedDate: '20260805', contactCode: 'C1', preTaxAmount: 100, netAmount: 107, status: 'Approve', documentLink: 'https://x/?id=' + i }));
+  const slow = async (what, x) => { asked.push(what); await new Promise((r) => setTimeout(r, 15)); return x; };
+  Object.assign(peak, {
+    listInvoices: () => slow('list', { docs, truncated: false }), listCreditNotes: () => slow('list', { docs: [], truncated: false }), linkNo: (l) => String(l || '').split('id=')[1] || '',
+    readInvoices: ({ code }) => slow('doc', docs.filter((d) => d.code === code)), getContactByCode: (code) => slow('contact', { code, taxNumber: '0105500000011' }),
+  });
+  try {
+    const got = await Promise.allSettled(Array.from({ length: 4 }, () => ph.pull('2026-08-01', '2026-08-31')));
+    assert.deepStrictEqual(got.map((x) => (x.reason ? x.reason.status || x.reason.message : 'ok')).sort(), [409, 409, 409, 'ok']);
+    assert.strictEqual(asked.length, 2 + 8 + 1);
+    assert.deepStrictEqual((await hub.readTable('PeakHistory')).map((h) => h.ivNo).sort(), docs.map((d) => d.code.toUpperCase()));
+    assert.deepStrictEqual((await hub.readTable('SyncLog')).filter((l) => l.source === 'peakhistory').map((l) => l.event).sort(), ['history_pull', 'history_pull_refused', 'history_pull_refused', 'history_pull_refused']);
+    assert.deepStrictEqual((await ph.coverage()).pulled, ['2026-08-01..2026-08-31']);
+    const again = await ph.pull('2026-08-01', '2026-08-31');
+    assert.deepStrictEqual([again.added, again.updated, asked.length], [0, 0, 11 + 2]);
+  } finally { Object.assign(peak, was); for (const k of Object.keys(require.cache)) if (/lib[\\/](peakhistory|dealtype)\.js$/.test(k)) delete require.cache[k]; }
+});

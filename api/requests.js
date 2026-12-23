@@ -208,8 +208,8 @@ async function create(req, res, user) {
     classPicks: Object.keys(picks).length ? JSON.stringify(picks) : '',
   };
 
-  // The QT Draft is made when accounting approves the request (live via the PEAK API when
-  // PEAK_MODE is on, otherwise by the scheduled sync), never straight from Sales' submit.
+  // The QT Draft is made when accounting approves the request (via the PEAK API when PEAK_MODE
+  // is on), never straight from Sales' submit.
   const peakNote = 'ส่งคำขอแล้ว รอฝ่ายบัญชีตรวจ เมื่ออนุมัติ ระบบจะสร้าง QT Draft ใน PEAK แล้วเลข QT จะขึ้นในคำขอของฉัน';
   // WH packages and PEAK services carry their own code; catalog lines map through Products.
   // Own code (WH package / PEAK service) → per-package override in Products → per-component code
@@ -335,14 +335,14 @@ async function update(req, res, user) {
     reject: ['new', 'approved', 'needs_contact', 'needs_service_code', 'needs_review', 'qt_error'],
     // needs_review = sales must change the request: accounting rejects it, sales rebuilds it.
     reopen: ['needs_contact', 'needs_service_code', 'qt_error'],
-    // retry: approved but the Draft wasn't made (PEAK / Claude API busy): try again now instead of waiting for the sync.
+    // retry: approved but the Draft wasn't made (PEAK / Claude API busy, or no API key yet): try again now.
     retry: ['approved'],
     qt_approved: ['qt_draft'],
-    // qt_error: the sync found the Draft voided in PEAK ("QT ถูก void ใน PEAK").
+    // qt_error: the PEAK webhook found the Draft voided ("QT ถูก void ใน PEAK").
     // iv_requested: only when every INV request of this QT was rejected or voided (checked below).
     qt_voided: ['qt_draft', 'qt_approved', 'qt_error', 'iv_requested'],
-    // qt_fixed: the sync flagged the Draft (e.g. account code differs from the service); accounting
-    // fixed it in PEAK, so it goes back to qt_draft and the sync re-checks it on the next run.
+    // qt_fixed: the app flagged the Draft (amount or account code); accounting fixed it in PEAK. With the
+    // PEAK API on, the app reads the QT again now: still wrong → refused; already approved → qt_approved.
     qt_fixed: ['qt_error'],
   };
   if (!FROM[b.action].includes(row.status)) {
@@ -358,13 +358,31 @@ async function update(req, res, user) {
     const q = await peak.getQuotation(row.peakQtId).catch(() => null);
     if (q && (q.isVoid || /void/i.test(q.status || ''))) throw bad(`QT ${row.peakQtNo} ถูกยกเลิกใน PEAK แล้ว ถ้าเผลอยกเลิก ใช้ "เผลอยกเลิก QT นี้ใน PEAK?"`, 409);
     if (q && /draft/i.test(q.status || '')) throw bad(`QT ${row.peakQtNo} ใน PEAK ยังเป็น Draft อนุมัติใน PEAK ก่อน แล้วกดอีกครั้ง`, 409);
+    // PEAK wins: accounting may have changed the Draft before approving it. Take its totals now.
+    if (q) await require('../lib/qtlines').refreshRequest(row, q).catch(() => null);
+    fields.qtEditedAt = ''; // edited while still a Draft: nothing was sent out, no PDF to refresh
   }
   if (live && b.action === 'qt_fixed' && row.peakQtId) {
     const q = await peak.getQuotation(row.peakQtId);
-    const acc = await qtdraft.accountProblems(q);
-    if (acc) throw bad(`ใน PEAK ยังไม่ตรง: ${acc}`, 409);
-    fields.peakNote = `Draft ${row.peakQtNo} รอฝ่ายบัญชีอนุมัติใน PEAK (ตรวจแล้ว) — ${who}`;
+    if (!q) throw bad(`ไม่พบ QT ${row.peakQtNo} ใน PEAK`, 409);
+    if (Number(q.isVoid) === 1 || /void/i.test(q.status || '')) throw bad(`QT ${row.peakQtNo} ถูกยกเลิกใน PEAK แล้ว ใช้ "QT ถูกยกเลิกใน PEAK สร้างใหม่" แทน`, 409);
+    if (/approve|accept/i.test(q.status || '')) {
+      // Approved in PEAK before this click: its webhook has already passed, so finish it here with PEAK's totals.
+      await require('../lib/qtlines').refreshRequest(row, q).catch(() => null);
+      const acc = await qtdraft.accountProblems(q).catch(() => '');
+      Object.assign(fields, { status: 'qt_approved', qtApprovedAt: at, qtEditedAt: '', peakNote: `อนุมัติ QT ${row.peakQtNo} ใน PEAK แล้ว ใช้ยอดตาม PEAK${acc ? ` · ⚠️ รหัสบัญชียังไม่ตรงกับบริการ: ${acc}` : ''} — ${who}` });
+    } else {
+      const acc = await qtdraft.accountProblems(q);
+      if (acc) throw bad(`ใน PEAK ยังไม่ตรง: ${acc}`, 409);
+      const amt = qtdraft.amountProblem(q, row);
+      if (amt) throw bad(`ยอดใน PEAK ยังไม่ตรงกับคำขอ (${amt}) แก้ Draft ให้ตรง หรือถ้ายอดใน PEAK ถูกแล้ว อนุมัติใน PEAK ได้เลย PEAK จะแจ้งระบบเอง (หรือกดปุ่มนี้อีกครั้งหลังอนุมัติ) ระบบจะใช้ยอดตาม PEAK`, 409);
+      // The first try may have stopped before classifying (PEAK busy, amount / account problem): do it now.
+      const cls = await qtdraft.classifyDoc(row.peakQtId, 101, row, await hub.readTable('Users').catch(() => [])).catch((e) => [`ติดจัดประเภทไม่สำเร็จ (${String(e.message).slice(0, 80)}) ติดเองใน PEAK`]);
+      fields.peakNote = [`Draft ${row.peakQtNo} รอฝ่ายบัญชีอนุมัติใน PEAK (ตรวจยอดและรหัสบัญชีแล้ว) — ${who}`, ...cls].join(' · ');
+    }
   }
+  // A request that already has a Draft in PEAK must never get a second one from reopen.
+  if (b.action === 'reopen' && row.peakQtId) throw bad(`คำขอนี้มี QT ${row.peakQtNo || ''} ใน PEAK แล้ว ใช้ "แก้ใน PEAK แล้ว" หรือ "QT ถูกยกเลิกใน PEAK สร้างใหม่" แทน`, 409);
   if (b.action === 'qt_fixed' && !row.peakQtId) throw bad('ยังไม่มี QT ใน PEAK ให้ตรวจใหม่ ใช้ "แก้แล้ว ให้ระบบสร้าง QT ใหม่"', 409);
   if (b.action === 'qt_voided') {
     if (!row.peakQtNo && !row.peakQtId) throw bad('คำขอนี้ยังไม่มีเลข QT ใน PEAK', 409);
@@ -377,7 +395,7 @@ async function update(req, res, user) {
       voidedQts: [row.voidedQts, old].filter(Boolean).join('; '),
     });
   }
-  const auto = { approve: `ฝ่ายบัญชีอนุมัติคำขอแล้ว รอระบบสร้าง QT Draft ใน PEAK — ${who}`, retry: `ลองสร้าง QT อีกครั้ง — ${who}`, reopen: `ให้ระบบสร้าง QT ใหม่ — ${who}`, qt_approved: `อนุมัติ QT ใน PEAK แล้ว — ${who}`, qt_fixed: `แก้ QT ${row.peakQtNo || ''} ใน PEAK แล้ว รอระบบตรวจใหม่รอบถัดไป — ${who}`, qt_voided: `QT ${row.peakQtNo || ''} ถูกยกเลิกใน PEAK ระบบจะสร้าง QT Draft ใหม่จากข้อมูลเดิม — ${who}` };
+  const auto = { approve: `ฝ่ายบัญชีอนุมัติคำขอแล้ว รอระบบสร้าง QT Draft ใน PEAK — ${who}`, retry: `ลองสร้าง QT อีกครั้ง — ${who}`, reopen: `ให้ระบบสร้าง QT ใหม่ — ${who}`, qt_approved: `อนุมัติ QT ใน PEAK แล้ว — ${who}`, qt_fixed: `แก้ QT ${row.peakQtNo || ''} ใน PEAK แล้ว รออนุมัติใน PEAK — ${who}`, qt_voided: `QT ${row.peakQtNo || ''} ถูกยกเลิกใน PEAK ระบบจะสร้าง QT Draft ใหม่จากข้อมูลเดิม — ${who}` };
   if (!(live && b.action === 'qt_fixed')) fields.peakNote = b.action === 'qt_voided' ? `${auto.qt_voided}${note ? ` · ${note}` : ''}` : note ? `${note} — ${who}` : (auto[b.action] || row.peakNote);
   // Approved (or sent back to be re-created) and the PEAK API is on: make the Draft now.
   const makeNow = live && status === 'approved';
@@ -387,8 +405,8 @@ async function update(req, res, user) {
   // Tell the salesperson (tagged) when the request is sent back, or the QT is approved and ready to send out.
   const notify = require('../lib/notify');
   if (b.action === 'reject') await notify.chat(`↩️ ตีกลับคำขอ QT · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'qt', q: row.requestId })}\nเหตุผล: ${notify.why(note)}`).catch(() => {});
-  if (b.action === 'qt_approved') await notify.chat(`✅ QT ${row.peakQtNo} อนุมัติแล้ว ใช้ได้เลย · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'qt', q: row.peakQtNo })}`).catch(() => {});
-  if (!makeNow) return res.status(200).json({ ok: true, status });
+  if (b.action === 'qt_approved' || fields.status === 'qt_approved') await notify.chat(`✅ QT ${row.peakQtNo} อนุมัติแล้ว ใช้ได้เลย · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'qt', q: row.peakQtNo })}`).catch(() => {});
+  if (!makeNow) return res.status(200).json({ ok: true, status: fields.status });
 
   const merged = { ...row, ...fields };
   let out;
@@ -396,17 +414,20 @@ async function update(req, res, user) {
     const [lines, users] = await Promise.all([hub.readTable('RequestLines'), hub.readTable('Users')]);
     const r = await qtdraft.createForRequest(merged, lines, users);
     out = r.defer
-      ? { ...(r.fields || {}), status: 'approved', peakNote: [r.defer === 'notes' ? `${fields.peakNote} · มีโน้ตเซล / ของแถม ระบบจะเรียบเรียงคำอธิบายแล้วสร้าง QT รอบ 10:49 / 17:49` : `${fields.peakNote} · ${r.defer}`, ...(r.notes || [])].join(' · ') }
+      ? { ...(r.fields || {}), status: 'approved', peakNote: [r.defer === 'nokey' ? `${fields.peakNote} · มีโน้ตเซล / ของแถม แต่ระบบยังไม่ได้ตั้ง ANTHROPIC_API_KEY จึงเรียบเรียงคำอธิบายไม่ได้ แจ้งผู้ดูแลระบบให้ตั้งค่า แล้วกด "↻ ลองสร้างอีกครั้ง"` : r.defer === 'notes' ? `${fields.peakNote} · มีโน้ตเซล / ของแถม แต่ระบบเรียบเรียงคำอธิบายไม่ได้ตอนนี้ กด "↻ ลองสร้างอีกครั้ง" ภายหลัง` : `${fields.peakNote} · ${r.defer} · กด "↻ ลองสร้างอีกครั้ง" ภายหลัง`, ...(r.notes || [])].join(' · ') }
       : r.fields;
   } catch (e) {
-    // PEAK down / busy: leave it approved so the scheduled sync retries. A PEAK validation error needs a person.
+    // PEAK down / busy before the Draft was made: leave it approved for a retry. A PEAK validation error needs a person.
+    // createForRequest looks for this request's QT in PEAK before creating and returns qt_error when a create
+    // went unanswered, so what reaches here is a failure before any QT was sent to PEAK.
     out = qtdraft.transient(e)
-      ? { status: 'approved', peakNote: `${fields.peakNote} · สร้างใน PEAK ทันทีไม่สำเร็จ (${String(e.message).slice(0, 120)}) ระบบจะลองอีกครั้งรอบ 10:49 / 17:49` }
+      ? { status: 'approved', peakNote: `${fields.peakNote} · สร้างใน PEAK ทันทีไม่สำเร็จ (${String(e.message).slice(0, 120)}) กด "↻ ลองสร้างอีกครั้ง" ในหน้ารออนุมัติ` }
       : { status: 'qt_error', peakNote: `สร้าง QT ใน PEAK ไม่สำเร็จ: ${String(e.message).slice(0, 300)}` };
   }
   out.updatedAt = hub.sheetDateTime();
   await hub.updateRow('Requests', row._row, out);
   await hub.log('peak', `qt_live_${out.status}`, row.requestId, out.peakQtNo || out.peakNote.slice(0, 200));
+  if (out.status === 'qt_approved') await notify.chat(`✅ QT ${out.peakQtNo} อนุมัติแล้ว ใช้ได้เลย · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'qt', q: out.peakQtNo })}`).catch(() => {});
   res.status(200).json({ ok: true, status: out.status, peakQtNo: out.peakQtNo || '', message: out.peakNote });
 }
 

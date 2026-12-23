@@ -2,6 +2,7 @@
 // (FAKE_PEAK_FILE) so a test can play "accounting in PEAK" by editing it.
 const fs = require('fs');
 const FILE = process.env.FAKE_PEAK_FILE;
+const trace = (line) => fs.appendFileSync(FILE.replace(/[^/]*$/, 'trace.log'), line + '\n'); // what a request did, in order (stepfault.cjs)
 const real = global.fetch;
 const load = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
 const save = (s) => fs.writeFileSync(FILE, JSON.stringify(s, null, 1));
@@ -23,24 +24,34 @@ function pick(list, q) {
   if (q.id) return list.filter((x) => x.id === q.id);
   if (q.code) return list.filter((x) => x.code === q.code);
   if (q.reference) return list.filter((x) => x.reference === q.reference || x.referenceCode === q.reference);
+  // A date-range list (yyyymmdd on the issue date), 10 per page like PEAK.
+  if (q.dateStart || q.dateEnd) {
+    const d = (x) => String(x.issuedDate || '').replace(/-/g, '').slice(0, 8);
+    const hit = list.filter((x) => (!q.dateStart || d(x) >= q.dateStart) && (!q.dateEnd || d(x) <= q.dateEnd));
+    const p = Math.max(1, Number(q.page) || 1);
+    return hit.slice((p - 1) * 10, p * 10);
+  }
   return list;
 }
 
 global.fetch = async (url, opts = {}) => {
   const u = new URL(String(url));
   // Google Chat webhooks: keep what would have been posted, per room (space name in the URL).
-  if (u.hostname === 'chat.googleapis.com') { const s = load(); (s.chat = s.chat || []).push({ room: u.pathname.split('/')[3], text: JSON.parse(opts.body).text }); save(s); return json({}); }
+  if (u.hostname === 'chat.googleapis.com') { const s = load(); (s.chat = s.chat || []).push({ room: u.pathname.split('/')[3], text: JSON.parse(opts.body).text }); save(s); trace('chat'); return json({}); }
   if (u.hostname !== 'api.peakaccount.com') return real(url, opts);
   const s = load(); s.calls = s.calls || [];
   const path = u.pathname.replace('/api/v1', ''); const q = Object.fromEntries(u.searchParams);
   const body = opts.body ? JSON.parse(opts.body) : null; const m = (opts.method || 'GET').toUpperCase();
   s.calls.push(`${m} ${path}${u.search}`);
-  for (const f of ['quotations', 'invoices', 'receipts', 'contacts', 'services', 'classes']) s[f] = s[f] || (f === 'classes' ? {} : []);
+  for (const f of ['quotations', 'invoices', 'receipts', 'contacts', 'services', 'classes', 'creditNotes']) s[f] = s[f] || (f === 'classes' ? {} : []);
   if (s.fail && new RegExp(s.fail).test(`${m} ${path}`)) { save(s); return json({ error: 'boom' }, 500); }
   let out;
   // Like PEAK: only the newest Client-Token works; an older one answers 600.
   if (path !== '/ClientToken' && (opts.headers || {})['Client-Token'] !== 'tok' + (s.tok || 0)) { save(s); return json({ PeakError: { resCode: '600', resDesc: 'Invalid Client Token' } }); }
   if (path === '/ClientToken') { s.tok = (s.tok || 0) + 1; out = { PeakClientToken: { token: 'tok' + s.tok, resCode: '200' } }; }
+  // Faults of the date-range lists: '429' = always rate limited, 'outside' = the INV list ignores the dates.
+  else if (q.dateStart && s.listFault === '429') { save(s); return new Response('{"policy":"e2e"}', { status: 429, headers: { 'retry-after': '0.2' } }); }
+  else if (q.dateStart && s.listFault === 'outside' && path === '/Invoices') out = { PeakInvoices: { resCode: '200', invoices: [{ id: 'out1', code: 'IV-OUT1', status: 'Approve', issuedDate: '20240105', preTaxAmount: 1, netAmount: 1 }] } };
   else if (m === 'GET' && path === '/Contacts' && q.code) out = { PeakContacts: { resCode: '200', contacts: s.contacts.filter((c) => c.code === q.code) } };
   else if (m === 'GET' && path === '/Contacts') out = { PeakContacts: { resCode: '200', contacts: s.contacts.filter((c) => c.taxNumber === q.taxId && (!q.branchCode || (c.branchCode || '00000') === q.branchCode)) } };
   else if (m === 'POST' && path === '/Contacts') {
@@ -55,6 +66,7 @@ global.fetch = async (url, opts = {}) => {
     // PEAK made it but the answer was lost (gateway error after processing).
     if (s.failAfter && new RegExp(s.failAfter).test(`${m} ${path}`)) { save(s); return json({ error: 'gateway' }, 502); }
   } else if (m === 'GET' && path === '/Invoices') out = { PeakInvoices: { resCode: '200', invoices: pick(s.invoices, q) } };
+  else if (m === 'GET' && path === '/CreditNotes') out = { PeakCreditNotes: { resCode: '200', creditNotes: pick(s.creditNotes, q) } };
   else if (m === 'POST' && path === '/Invoices/createbyquotation') {
     const b = body.PeakInvoices; const qt = s.quotations.find((x) => x.id === b.quotationId || x.code === b.quotationCode);
     if (!qt) { save(s); return json({ PeakInvoices: { resCode: '404', resDesc: 'quotation not found: ' + (b.quotationId || b.quotationCode) } }); }
@@ -97,3 +109,4 @@ global.fetch = async (url, opts = {}) => {
   save(s);
   return json(out);
 };
+require('./stepfault.cjs')(() => load().step || {}, trace);

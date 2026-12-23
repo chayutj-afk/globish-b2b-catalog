@@ -40,6 +40,32 @@ test('INV voided in PEAK → AR Cancelled, request iv_void', async () => {
   assert.equal((await req()).status, 'iv_void');
 });
 
+test('deal type refresh runs last: the void / the edit is fully saved before it starts, and its failure loses nothing', async () => {
+  const dt = require('../lib/dealtype');
+  const real = dt.after;
+  const seen = [];
+  dt.after = async (event) => { seen.push({ event, ar: await ar(), req: await req() }); return null; };
+  try {
+    await seed();
+    await ps.syncInvoice({ id: 'i1', code: 'IV-1', status: 'Approve', taxStatus: 0, preTaxAmount: 12000, netAmount: 12840, issuedDate: '20261105', dueDate: '20261220', contactCode: 'C1' });
+    await ps.syncInvoice({ id: 'i1', code: 'IV-1', status: 'Void', isVoid: 1 });
+    assert.deepEqual(seen.map((x) => x.event), ['edit', 'void']);
+    assert.equal(Number(seen[0].ar.preVat), 12000); assert.equal(Number(seen[0].req.amountPreVat), 12000);
+    assert.equal(seen[1].ar.docStatus, 'Cancelled'); assert.equal(seen[1].req.status, 'iv_void', 'the request is iv_void before the deal type runs');
+    // The caller that refreshes itself (an INV added from PEAK) is not held up by a refresh in the middle.
+    await seed(); seen.length = 0;
+    const o = await ps.syncInvoice({ id: 'i1', code: 'IV-1', status: 'Void', isVoid: 1 }, { dealType: false });
+    assert.equal(seen.length, 0); assert.equal(o.dealTypeDue, 'void', 'the caller is told to do it'); assert.equal((await req()).status, 'iv_void');
+  } finally { dt.after = real; }
+  // The refresh itself failing: the void stands, the failure is in SyncLog.
+  await seed();
+  const read = hub.readTable;
+  hub.readTable = async (t, o) => { if (t === 'PeakHistory') throw new Error('db down'); return read(t, o); };
+  try { await ps.syncInvoice({ id: 'i1', code: 'IV-1', status: 'Void', isVoid: 1 }); } finally { hub.readTable = read; }
+  assert.equal((await ar()).docStatus, 'Cancelled'); assert.equal((await req()).status, 'iv_void');
+  assert.ok((await hub.readTable('SyncLog')).some((l) => l.event === 'refresh_failed' && /db down/.test(l.detail)));
+});
+
 test('receipt voided in PEAK → RT request rt_void, RT No. cleared on AR', async () => {
   await seed();
   await ps.syncReceipt({ id: 'r9', code: 'RT-9', status: 'Void', isVoid: 1 });

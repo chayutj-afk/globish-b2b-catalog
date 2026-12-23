@@ -18,7 +18,10 @@ const SEGMENTS = ['B2B', 'B2C', 'MaoMao', 'B2S', 'B2E', 'Others'];
 const LEGACY_TYPE = (seg) => SEGMENTS.includes(seg) ? { name: seg, vat: vatIncluded(seg) ? 'incl' : 'excl', kinds: KINDS[seg], opp: !OPP_NONE.includes(seg), prefix: '' } : null;
 // Withholding tax the customer deducts from the payment: 0 = none, otherwise percent (services to a company: usually 3%).
 const WHT_RATES = ['0', '1', '2', '3', '5'];
-const DEAL_TYPES = ['New Logo', 'Retention', 'Others'];
+// Deal type on a QT request (REQ v3): computed by the server for the groups in DEALTYPE_SEGMENTS (lib/dealtype.js);
+// other groups may leave it blank. Values stored before v3 (Retention, Others) are still taken, so an older page or the
+// CRM copy is never turned away.
+const DEAL_TYPES = ['', 'New Logo', 'Recurring/Expansion', 'Retention', 'Others'];
 const LIMIT_PER_HOUR = 30;
 // Which segments carry a CRM Opportunity ID: every segment except B2S (required), B2S never.
 const OPP_REQUIRED = ['B2B', 'B2C', 'MaoMao', 'B2E', 'Others'];
@@ -63,7 +66,7 @@ function validate(b, type) {
   r.newContact = nc ? JSON.stringify(nc) : '';
   if (!type) throw bad('เลือกประเภทลูกค้า');
   r.segment = type.name;
-  if (!DEAL_TYPES.includes(r.dealType)) throw bad('เลือกประเภทดีล (New Logo / Retention / Others)');
+  if (!DEAL_TYPES.includes(r.dealType)) throw bad('ประเภทดีลไม่ถูกต้อง (New Logo / Recurring/Expansion)');
   if (!type.opp) r.opportunityId = '';
   if (oppList(r.opportunityId).length > MAX_OPP) throw bad(`ใส่ Opportunity ID ได้ไม่เกิน ${MAX_OPP} รหัสต่อเอกสาร`);
   if (r.opportunityId && !oppAll(r.opportunityId, OPP_RE)) throw bad('Opportunity ID / Lead ID ต้องเป็นรูปแบบ CRM-OPP-YYYY-NNNNN หรือ CRM-LEAD-YYYY-NNNNN');
@@ -109,6 +112,11 @@ async function create(req, res, user) {
   if (!can(user, 'request')) throw bad('ไม่มีสิทธิ์ขอเอกสาร', 403);
   const type = await require('../lib/types').resolve(req.body && (req.body.customerType || req.body.segment));
   const { r, items } = validate(req.body, type);
+  // B2B / B2S: the deal type is the server's, from PEAK history (what the form previewed), never the one sent.
+  const dealtype = require('../lib/dealtype');
+  if (dealtype.applies(r.segment)) {
+    try { r.dealType = (await dealtypePreview(r.taxId)).dealType || ''; } catch (e) { r.dealType = ''; }
+  }
 
   // Rate limit, counted from the sheet so it holds across serverless instances.
   const existing = await hub.readTable('Requests');
@@ -431,6 +439,23 @@ async function update(req, res, user) {
   res.status(200).json({ ok: true, status: out.status, peakQtNo: out.peakQtNo || '', message: out.peakNote });
 }
 
+// What a new deal for this tax ID would be (QT form preview, read only): { applies, dealType, basis, priorIvNo, priorIssueDate }.
+async function dealtypePreview(taxId) {
+  const dealtype = require('../lib/dealtype');
+  return dealtype.preview(await dealtype.inputs(hub), taxId, require('../lib/ar').todayMs());
+}
+async function dealtypeView(req, res, user) {
+  if (!can(user, 'request')) throw bad('ไม่มีสิทธิ์ขอเอกสาร', 403);
+  const dealtype = require('../lib/dealtype');
+  const seg = text(req.query.segment, 20), taxId = text(req.query.taxId, 20).replace(/[\s-]/g, '');
+  if (!dealtype.applies(seg)) return res.status(200).json({ ok: true, applies: false, dealType: '', basis: '', priorIvNo: '', priorIssueDate: '' });
+  if (!/^\d{13}$/.test(taxId)) throw bad('เลขผู้เสียภาษีต้องมี 13 หลัก');
+  const out = await dealtypePreview(taxId);
+  // The prior INV may belong to another team: its number is for accounting / admins only (Sales get the type and date).
+  if (!can(user, 'ar') && !can(user, 'approve')) out.priorIvNo = '';
+  return res.status(200).json({ ok: true, applies: true, ...out });
+}
+
 module.exports = (req, res) => require('../lib/hub').scope(req, () => inner(req, res));
 async function inner(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -438,6 +463,7 @@ async function inner(req, res) {
     const user = await requireUser(req);
     if (req.method === 'POST') return await create(req, res, user);
     if (req.method === 'GET' && req.query && req.query.view === 'qt-live') return await qtLive(req, res, user);
+    if (req.method === 'GET' && req.query && req.query.view === 'dealtype') return await dealtypeView(req, res, user);
     if (req.method === 'GET' && req.query && req.query.view === 'classes') return res.status(200).json({ ok: true, types: await require('../lib/types').list(), groups: await require('../lib/classrules').formGroups(await hub.readTable('Users').catch(() => [])) });
     if (req.method === 'GET') return await list(req, res, user);
     if (req.method === 'PATCH') return await update(req, res, user);

@@ -18,6 +18,8 @@
 #tab-qt,#tab-inv,#tab-rt{max-width:1040px}
 html[data-tab] .tab{display:none}html[data-tab=qt] #tab-qt,html[data-tab=inv] #tab-inv,html[data-tab=rt] #tab-rt,html[data-tab=mine] #tab-mine,html[data-tab=pend] #tab-pend{display:block}
 .fg .sub.warnbg{color:var(--warn-ink);font-weight:500}
+.dealv{margin-top:2px;padding:8px 10px;border-radius:6px;background:var(--panel-2);font-size:13px;min-height:36px;line-height:1.4;overflow-wrap:anywhere;color:var(--muted,inherit)}
+.dealv.on{color:inherit}.dealv b{display:block;font-size:14px}.dealv .why{display:block;font-size:12px;color:var(--muted,inherit)}
 .svc-name{margin-top:5px;padding:6px 10px;border-radius:4px;background:var(--panel-2);font-size:13px;min-height:30px}
 .svc-name.bad{background:var(--bad-bg);color:var(--bad-ink)}.svc-name.warnbg{background:var(--primary-soft);color:var(--warn-ink)}
 .total{display:flex;justify-content:flex-end;gap:20px;margin-top:12px;align-items:baseline}
@@ -130,8 +132,8 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
     <div class="row c3">
       <div class="fg"><label>ประเภทลูกค้า <span class="small">(PEAK)</span> *</label>
         <select id="q-segment" class="ctype" data-blank="1" onchange="changeSegment()"><option value="">— เลือกประเภทลูกค้า —</option><option value="B2B" data-code="G012-00002">B2B</option><option value="B2C" data-code="G012-00001">B2C</option><option value="B2S" data-code="G012-00003">B2S</option></select><div class="sub" id="q-type-sub"></div></div>
-      <div class="fg"><label>ประเภทดีล</label>
-        <select id="q-deal"><option value="New Logo">New Logo (ลูกค้าใหม่)</option><option value="Retention">Retention (ต่อสัญญา)</option><option value="Others">อื่นๆ</option></select></div>
+      <div class="fg" id="q-deal-wrap" hidden><label>ประเภทดีล <span class="small">(ระบบคำนวณจาก PEAK)</span></label>
+        <div class="dealv" id="q-deal-view" role="status" aria-live="polite">กรอกเลขภาษีเพื่อดูประเภทดีล</div><input type="hidden" id="q-deal"></div>
       <div class="fg" id="q-opp-wrap"><label id="q-opp-label">Opportunity ID / Lead ID ใน CRM *</label>
         <div class="opp" id="q-opp" data-p="q"></div><input type="hidden" id="q-opp-y"><input type="hidden" id="q-opp-n"><input type="hidden" id="q-opp-x"><div class="opp-more" id="q-opp-more"></div></div>
     </div>
@@ -717,6 +719,34 @@ function prefillClasses(force) {
 }
 const classPicksOf = () => Object.fromEntries((CLS || []).map((g) => [g.code, ($('cls-' + g.code) || {}).value || '']));
 const clsName = (code, item) => { const g = (CLS || []).find((x) => x.code === code); return (g && (g.items.find((i) => i.code === item) || {}).name) || item; };
+// Deal type is not picked by Sales: the server works it out from the PEAK history of the Tax ID
+// (no earlier INV -> New Logo, last one within 2 years -> Recurring/Expansion, older -> New Logo).
+// The form only shows the preview; the value that counts is set when the first INV of the deal is approved in PEAK.
+const DEAL_SEGS = ['B2B', 'B2S']; // customer types the rule covers; the server answer (applies) wins when it has one
+const dealLabel = (v) => v === 'Retention' || v === 'Recurring/Expansion' ? 'Recurring/Expansion' : v === 'New Logo' ? 'New Logo' : '';
+const DEAL_WHY = { 'new-taxid': () => 'ไม่พบ INV ของเลขภาษีนี้ใน PEAK', 'within-2y': (d) => `เคยซื้อ ${d.priorIvNo || 'INV'}${d.priorIssueDate ? ' เมื่อ ' + d.priorIssueDate : ''} (ภายใน 2 ปี)`, 'lapsed-2y': (d) => `ซื้อล่าสุด ${d.priorIvNo || 'INV'}${d.priorIssueDate ? ' เมื่อ ' + d.priorIssueDate : ''} เกิน 2 ปีแล้ว` };
+let dealSeq = 0, dealKey = '';
+async function dealPreview() {
+  const seg = $('q-segment').value, tax = $('q-tax').value.trim(), wrap = $('q-deal-wrap'), view = $('q-deal-view');
+  if (dealKey === seg + '|' + tax) return; // same customer: keep the answer already shown
+  dealKey = seg + '|' + tax; const seq = ++dealSeq;
+  $('q-deal').value = '';
+  wrap.hidden = !DEAL_SEGS.includes(seg);
+  if (wrap.hidden) return;
+  if (!/^\d{13}$/.test(tax)) { view.className = 'dealv'; view.textContent = 'กรอกเลขภาษีเพื่อดูประเภทดีล'; return; }
+  view.className = 'dealv'; view.textContent = 'กำลังดูประวัติใน PEAK…';
+  let d = null;
+  try { const r = await fetch(`/api/requests?view=dealtype&taxId=${tax}&segment=${encodeURIComponent(seg)}`, { cache: 'no-store' }); if (r.ok) d = await r.json(); } catch {}
+  if (seq !== dealSeq) return;
+  if (!d) dealKey = ''; // lookup failed: try again on the next change
+  if (d && d.applies === false) { wrap.hidden = true; return; }
+  const lab = d && dealLabel(d.dealType);
+  if (!lab) { view.className = 'dealv'; view.textContent = 'ระบบจะคำนวณให้ตอนบัญชีอนุมัติ INV แรกของดีลใน PEAK'; return; }
+  $('q-deal').value = lab;
+  view.className = 'dealv on';
+  view.innerHTML = `<b>${esc(lab)}</b><span class="why">${esc((DEAL_WHY[d.basis] || (() => ''))(d))}</span>`;
+  view.title = 'ค่าเบื้องต้น ค่าที่ใช้จริงคำนวณจาก PEAK ตอนอนุมัติ INV แรกของดีล';
+}
 function changeSegment() {
   prefillClasses();
   const seg = $('q-segment').value;
@@ -725,7 +755,7 @@ function changeSegment() {
   const dropped = before - CART.length;
   if (dropped) saveCart();
   if (!oppOf(seg)) { $('q-opp-y').value = ''; $('q-opp-n').value = ''; $('q-opp-x').value = ''; paintOpp('q'); }
-  onSegment();
+  onSegment(); dealPreview();
   msg('q-msg', dropped ? 'info' : '', dropped ? `เปลี่ยนเป็น ${seg} แล้ว ระบบลบ ${dropped} รายการที่ ${seg} ใช้ไม่ได้ออก` : '');
   saveDraft();
 }
@@ -981,6 +1011,7 @@ function taxHint(p) {
 // (live from PEAK); picking one fills the PEAK code and name. Not in PEAK → type the branch + new-customer details.
 let lookupSeq = 0, TAX_HITS = [];
 async function onTaxInput(p) {
+  if (p === 'q') dealPreview();
   const tax = $(p + '-tax').value;
   const pick = $(p + '-branch-pick'), typed = $(p + '-branch');
   if (tax.length !== 13) {
@@ -1634,7 +1665,7 @@ async function rebuildQT(id) {
   const q = REQS.find((x) => x.requestId === id); if (!q) return;
   if ((CART.length || $('q-company').value.trim()) && !(await ask({ kind: 'warn', title: 'แทนที่ข้อมูลในฟอร์ม QT?', ok: 'แทนที่', html: '<p>ฟอร์ม QT มีข้อมูลค้างอยู่ จะถูกแทนด้วยข้อมูลจากคำขอที่ถูกตีกลับ</p>' }))) return;
   const set = (k, v) => { if ($(k)) $(k).value = v ?? ''; };
-  set('q-segment', { MaoMao: 'B2C', B2E: 'B2C', Others: 'B2C' }[q.segment] || q.segment); set('q-deal', q.dealType); setOpp('q', q.opportunityId);
+  set('q-segment', { MaoMao: 'B2C', B2E: 'B2C', Others: 'B2C' }[q.segment] || q.segment); setOpp('q', q.opportunityId);
   loadClasses().then(() => { let p = {}; try { p = JSON.parse(q.classPicks || '{}'); } catch {} prefillClasses(true); Object.entries(p).forEach(([g, v]) => { const el = $('cls-' + g); if (el) { el.value = v; el.dataset.touched = '1'; } }); });
   set('q-tax', q.taxId); set('q-branch', q.branch); set('q-client', q.clientCode); set('q-company', q.company);
   set('q-lang', q.docLang || 'TH'); set('q-term', q.creditTermDays); set('q-wht', q.whtRate); set('q-po', q.poRequired === 'Yes' ? 'yes' : 'no');
@@ -2486,7 +2517,7 @@ async function markSent(id) {
 
 // ─── QT draft: kept in this browser so a trip to the catalog doesn't lose it ─
 const DRAFT_KEY = 'gc_qt_draft_v1';
-const DRAFT_FIELDS = ['q-segment', 'q-deal', 'q-opp-y', 'q-opp-n', 'q-opp-x', 'q-tax', 'q-branch', 'q-client', 'q-company', 'q-lang', 'q-date', 'q-term', 'q-wht', 'q-po', 'q-note', 'q-email', 'q-replaces', 'nc-type', 'nc-prefix', 'nc-phone', 'nc-addr', 'nc-sub', 'nc-dist', 'nc-prov', 'nc-post', 'nc-cname', 'nc-cphone'];
+const DRAFT_FIELDS = ['q-segment', 'q-opp-y', 'q-opp-n', 'q-opp-x', 'q-tax', 'q-branch', 'q-client', 'q-company', 'q-lang', 'q-date', 'q-term', 'q-wht', 'q-po', 'q-note', 'q-email', 'q-replaces', 'nc-type', 'nc-prefix', 'nc-phone', 'nc-addr', 'nc-sub', 'nc-dist', 'nc-prov', 'nc-post', 'nc-cname', 'nc-cphone'];
 function saveDraft() { try { const d = {}; DRAFT_FIELDS.forEach((id) => { d[id] = $(id).value; }); localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch {} }
 function restoreDraft() { try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d) DRAFT_FIELDS.forEach((id) => { if (d[id] !== undefined && d[id] !== null) $(id).value = d[id]; }); } catch {} }
 function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
@@ -2535,7 +2566,7 @@ function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
   onSegment(); renderInvs(); taxHint('q');
   // A restored draft (back from the Catalog, or a reload) has the tax ID but not the lookup result: look again,
   // or the new-customer section stays hidden and the request goes out without the customer's details.
-  if ($('q-tax').value.length === 13) onTaxInput('q');
+  if ($('q-tax').value.length === 13) onTaxInput('q'); else dealPreview();
   try { const r = await fetch('/packages.json', { cache: 'no-store' }); if (r.ok) { PKGS = await r.json(); renderItems(); } } catch {}
   try { const d = await api('/api/auth/me'); ME = d.user; $('me').textContent = ME.email; onSegment(); } catch {}
   // A link from a chat message: #mine?t=inv&q=IV-… → that tab, that sub-tab, filtered to that document.
@@ -2543,7 +2574,7 @@ function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
   const h = readDeep((location.hash || '').slice(1));
   if (['qt', 'inv', 'rt', 'mine', 'pend'].includes(h)) go(h);
   window.addEventListener('hashchange', () => { const t = readDeep(location.hash.slice(1)); if (['qt', 'inv', 'rt', 'mine', 'pend'].includes(t)) go(t); });
-  if ($('q-tax').value.length === 13) onTaxInput('q');
+  if ($('q-tax').value.length === 13) onTaxInput('q'); else dealPreview();
   loadAll();
   if (fromCatalog) setTimeout(() => { $('ov-load').hidden = true; const c = $('q-items').closest('.card'); if (c) window.scrollTo({ top: c.getBoundingClientRect().top + window.scrollY - 70 }); }, 150);
 })();

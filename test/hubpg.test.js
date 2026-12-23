@@ -129,7 +129,7 @@ function stubbed({ pg = true, sheetValues = {}, layout = {}, ranges = {} } = {})
     if (m && (o.method || 'GET') === 'GET') return { values: sheetValues[m[1]] || [] };
     return {};
   };
-  const impl = require('../lib/hubpg')({ TABLES: hub.TABLES, col: (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }, cell: hub.cell, sheetDateTime: hub.sheetDateTime, pgMode: () => pg,
+  const impl = require('../lib/hubpg')({ TABLES: hub.TABLES, DB_ONLY: hub.DB_ONLY, col: (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }, cell: hub.cell, sheetDateTime: hub.sheetDateTime, pgMode: () => pg,
     sheet: { api, checkLayout: async (t) => layout[t] || '', layoutReport: async () => layout, readTable: async (t) => (sheetValues[t + ':rows'] || []) } });
   return { hub, impl, calls, done: () => { process.env.HUB_SHADOW = 'off'; delete process.env.HUB_SHEET_ID; delete process.env.GOOGLE_PRIVATE_KEY; } };
 }
@@ -174,12 +174,12 @@ test('resync: whole tab from the database, formula columns null, clears only inp
   const n = await impl.resyncTab('Invoices');
   assert.strictEqual(n, 2);
   const put = calls.find((c) => c.m === 'PUT');
-  assert.ok(put.p.startsWith('/values/Invoices!A2:BB3'));
+  assert.ok(put.p.startsWith('/values/Invoices!A2:BJ3'));
   const cols = require('../lib/hub').TABLES.Invoices;
   assert.strictEqual(put.body.values[1][cols.indexOf('_arState')], null);
   assert.strictEqual(put.body.values[1][cols.indexOf('bankFee')], '5');
   const clears = calls.filter((c) => /:clear/.test(c.p)).map((c) => c.p.replace(/^\/values\//, '').replace(/:clear$/, ''));
-  assert.deepStrictEqual(clears, ['Invoices!A4:Z', 'Invoices!AO4:BB']);
+  assert.deepStrictEqual(clears, ['Invoices!A4:Z', 'Invoices!AO4:BJ']);
   done();
 });
 
@@ -234,10 +234,73 @@ test('pull: lookup ranges and DescTemplates from the sheet; a tab cleared by mis
   s.done();
 });
 
+test('PeakHistory stays in the database: no copy, no resync, no import, no sheet read or write', async () => {
+  const { hub, impl, calls, done } = stubbed();
+  assert.ok(hub.DB_ONLY.has('PeakHistory'));
+  const row = { kind: 'INV', peakIvId: 'p1', ivNo: 'IV-1', taxId: '0105555555554', preVat: 100 };
+  await impl.appendRows('PeakHistory', [row]);
+  await impl.updateRow('PeakHistory', 2, { status: 'Voided' });
+  await impl.replaceTable('PeakHistory', [row, { ...row, peakIvId: 'p2' }]);
+  await impl.flush();
+  assert.strictEqual((await impl.readTable('PeakHistory')).length, 2);
+  await assert.rejects(impl.resyncTab('PeakHistory'), /ฐานข้อมูลเท่านั้น/);
+  assert.deepStrictEqual(calls, [], 'the sheet API was never called');
+  assert.deepStrictEqual(await impl.dirtyTabs(), [], 'and the tab is not queued for repair');
+  // A normal tab in the same run is still copied (the stub does see writes).
+  await impl.appendRows('Users', [{ email: 'a@globish.co.th' }]); await impl.flush();
+  assert.ok(calls.some((c) => /batchUpdate/.test(c.p)) && !JSON.stringify(calls).includes('PeakHistory'));
+  done();
+  // Import from the sheet (before cutover) skips it and leaves its database rows alone.
+  const s = stubbed({ pg: false });
+  const db = require('../lib/db');
+  await db.query(`INSERT INTO hub_rows (tab, row, data) VALUES ('PeakHistory', 2, '{"kind":"INV","peakIvId":"p1"}')`);
+  await s.impl.importAll({ force: true });
+  assert.ok(!s.calls.some((c) => /PeakHistory/.test(c.p)));
+  assert.strictEqual((await db.query(`SELECT 1 FROM hub_rows WHERE tab = 'PeakHistory'`)).rows.length, 1);
+  // On the plain sheet: reads are empty, writes are refused, the layout check does not ask for a tab.
+  assert.deepStrictEqual(await s.hub.readTable('PeakHistory'), []);
+  await assert.rejects(s.hub.appendRows('PeakHistory', [row]), /ฐานข้อมูลเท่านั้น/);
+  await assert.rejects(s.hub.updateRow('PeakHistory', 2, row), /ฐานข้อมูลเท่านั้น/);
+  await assert.rejects(s.hub.replaceTable('PeakHistory', [row]), /ฐานข้อมูลเท่านั้น/);
+  assert.ok(!('PeakHistory' in require('../lib/headers')));
+  s.done();
+});
+
+test('DealTypeLog stays in the database too; an Invoices row with no data at all (like row 298 on Production) is skipped by every read', async () => {
+  const { hub, impl, calls, done } = stubbed();
+  const db = require('../lib/db');
+  assert.ok(hub.DB_ONLY.has('DealTypeLog') && !('DealTypeLog' in require('../lib/headers')));
+  await impl.appendRows('DealTypeLog', [{ dealTypeChangedAt: '16/12/2026 09:30', ivNo: 'IV-1', previousDealType: 'Recurring/Expansion', dealType: 'New Logo', reason: 'cn:c1' }]);
+  await impl.flush();
+  assert.strictEqual((await impl.readTable('DealTypeLog'))[0].reason, 'cn:c1');
+  await assert.rejects(impl.resyncTab('DealTypeLog'), /ฐานข้อมูลเท่านั้น/);
+  assert.deepStrictEqual(calls, []); assert.deepStrictEqual(await impl.dirtyTabs(), []);
+  const inv = (n, iso) => ({ ivNo: `IV-${n}`, peakIvId: `p${n}`, issueDate: iso, segment: 'B2B', docStatus: 'Active', preVat: 1000, taxId: '0105500000011' });
+  await impl.appendRows('Invoices', [inv(1, '05/08/2026'), inv(2, '05/09/2026')]);
+  const nulls = JSON.stringify(Object.fromEntries(hub.TABLES.Invoices.map((c) => [c, null])));
+  await db.query(`INSERT INTO hub_rows (tab, row, data) VALUES ('Invoices', 298, '{}'), ('Invoices', 299, $1)`, [nulls]);
+  const rows = await impl.readTable('Invoices');
+  assert.deepStrictEqual(rows.map((r) => r.ivNo), ['IV-1', 'IV-2']);
+  const m = require('../lib/dealtype').monthly({ invoices: rows, history: [], requests: [], log: [] }, '2026-09');
+  assert.strictEqual(m.rows.length, 1);
+  await impl.flush(); done();
+});
+
 test('updateRow on a row that no longer exists writes nothing and leaves a note', async () => {
   const pg = fresh('pg');
   await pg.appendRows('Users', [{ email: 'a@globish.co.th' }]);
   await pg.updateRow('Users', 99, { role: 'op' });
   assert.deepStrictEqual((await pg.readTable('Users')).map((u) => u._row), [2]);
   assert.strictEqual((await pg.readTable('SyncLog')).filter((l) => l.event === 'row_missing').length, 1);
+});
+
+test('pg: readTable where gives only the matching rows, with their own row numbers', async () => {
+  const hub = fresh('pg');
+  await script(hub);
+  await hub.log('dealtype', 'refresh_timeout', "IV-1,o'k", 'x');
+  const all = await hub.readTable('SyncLog'), some = await hub.readTable('SyncLog', { where: { source: 'dealtype' } });
+  assert.ok(all.length > 1);
+  assert.deepStrictEqual(some, all.filter((r) => r.source === 'dealtype'));
+  assert.deepStrictEqual((await hub.readTable('SyncLog', { where: { source: 'dealtype', event: "x' OR 1=1 --" } })), []);
+  assert.strictEqual((await hub.readTable('SyncLog', { where: { source: 'dealtype', reference: "IV-1,o'k" } })).length, 1);
 });

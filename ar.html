@@ -426,11 +426,14 @@ const TIPS = {
 // Deal type comes from PEAK (rule on the Tax ID history, see lib on the server); this page only shows it.
 // Older rows may still say "Retention" (the retired word) or "Others": shown as Recurring/Expansion or not at all.
 const dealLabel = (v) => v === 'Retention' || v === 'Recurring/Expansion' ? 'Recurring/Expansion' : v === 'New Logo' ? 'New Logo' : '';
+const DEAL_SEGS = ['B2B', 'B2S']; // customer types the rule covers (same list as request.html)
+const dealOf = (r) => DEAL_SEGS.includes(r.segment) ? dealLabel(r.dealType) : '';
 const BASIS = { 'new-taxid': 'ไม่เคยซื้อมาก่อน (Tax ID ใหม่)', 'within-2y': 'ซื้อครั้งก่อนภายใน 2 ปี', 'lapsed-2y': 'ซื้อครั้งก่อนเกิน 2 ปี' };
 const FALLBACK = { contactCode: 'ไม่มีเลขภาษี ใช้รหัสลูกค้า PEAK แทน', peakIvId: 'ไม่พบ QT / Opportunity ใช้ INV นี้เป็นดีล' };
 const fallbacks = (r) => (Array.isArray(r.keyFallback) ? r.keyFallback : String(r.keyFallback || '').split(/[\s,]+/)).filter((x) => x && x !== 'false' && x !== '0');
-// Tax ID blank or not the one in PEAK: the server says which (taxIdIssue); a blank Tax ID counts without it.
-const taxFix = (r) => r.taxIdIssue === 'mismatch' ? 'mismatch' : r.taxIdIssue === 'blank' || (r.taxIdIssue === undefined && !String(r.taxId || '').trim()) ? 'blank' : '';
+// Tax ID blank or not the one in PEAK: only the server says so (taxIdIssue). It leaves the field out when the
+// Tax ID is fine, the INV is cancelled or the customer type is not covered (B2C).
+const taxFix = (r) => r.taxIdIssue === 'mismatch' || r.taxIdIssue === 'blank' ? r.taxIdIssue : '';
 const TAXFIX = { blank: 'Tax ID ว่าง', mismatch: 'Tax ID ไม่ตรง PEAK' };
 const COLL = new Set(); // groups folded in "ต้องทำวันนี้"
 function whyBar() {
@@ -526,7 +529,7 @@ function render() {
   function rowHtml(r) {
     const d = r.daysOverdue;
     const open = OPEN === r.ivNo;
-    return `<tr class="r${open ? ' open' : ''}" data-iv="${esc(r.ivNo)}"><td class="mono">${r.peakDocLink ? `<a class="doc" href="${esc(r.peakDocLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(r.ivNo)}</a>` : esc(r.ivNo)}<div class="sub">${esc(r.segment)}${dealLabel(r.dealType) ? ' · ' + esc(dealLabel(r.dealType)) : ''}${taxFix(r) ? ` <span class="st warn">${TAXFIX[taxFix(r)]}</span>` : ''}</div></td>
+    return `<tr class="r${open ? ' open' : ''}" data-iv="${esc(r.ivNo)}"><td class="mono">${r.peakDocLink ? `<a class="doc" href="${esc(r.peakDocLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(r.ivNo)}</a>` : esc(r.ivNo)}<div class="sub">${esc(r.segment)}${dealOf(r) ? ' · ' + esc(dealOf(r)) : ''}${taxFix(r) ? ` <span class="st warn">${TAXFIX[taxFix(r)]}</span>` : ''}</div></td>
       <td><div class="co">${esc(r.company)}</div><div class="sub">${esc(r.packageName || '')}${r.students ? ' · ' + esc(r.students) + ' คน' : ''}</div></td>
       <td>${esc(r.salesName || r.salesEmail || '')}</td>
       <td>${esc(r.dueDate)}<div class="sub">${st(r.state)}${r.awaitCash ? ' <span class="st blue">ออกใบเสร็จแล้ว รอเงินเข้า</span>' : ''}${r.partial ? ' <span class="st warn">รับบางส่วน</span>' : ''}</div></td>
@@ -628,7 +631,8 @@ function detail(r) {
 
 // Deal type facts from PEAK, read only: nobody sets them here (PEAK is the source).
 function dealBox(r, kv) {
-  const fx = taxFix(r), fb = fallbacks(r), lab = dealLabel(r.dealType);
+  const fx = taxFix(r), fb = fallbacks(r), lab = dealOf(r);
+  if (!DEAL_SEGS.includes(r.segment)) return '';
   if (!lab && !r.dealTypeBasis && !r.priorIvNo && !fb.length && !fx) return '';
   return `<div class="box"><h4>ประเภทดีล <span class="small">(คำนวณจาก PEAK · อ่านอย่างเดียว)</span></h4><div class="kv">${kv('ประเภท', lab ? esc(lab) : '<span class="faint">ยังไม่ได้คำนวณ</span>')}${kv('เหตุผล', esc(BASIS[r.dealTypeBasis] || r.dealTypeBasis || ''))}${kv('INV ก่อนหน้า', r.priorIvNo ? esc(r.priorIvNo) + (r.priorIssueDate ? ' · ' + esc(r.priorIssueDate) : '') : '')}${kv('ดีล', esc(r.dealKey || ''))}${kv('ใช้ค่าสำรอง', fb.map((x) => esc(FALLBACK[x] || x)).join('<br>'))}${kv('เลขภาษี', fx ? `<span class="st warn">${TAXFIX[fx]}</span>${r.peakTaxId ? ' · PEAK: ' + esc(r.peakTaxId) : ''}` : '')}</div></div>`;
 }

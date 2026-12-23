@@ -132,6 +132,25 @@ const modal = async (p, accept = true) => { await p.waitForSelector('#ov-modal:n
   await up.goto(B + '/'); await up.waitForTimeout(2000); const txt = await up.innerText('body'); ok(/สุขภาพข้อมูล/.test(txt), 'health panel on the home page (admin)'); await up.goto(B + '/users'); await up.waitForTimeout(1500);
   ok(!/PeakChecks|cross-check/.test(txt), 'removed health checks are gone');
 
+  // ── deal type (REQ v3): shown for B2B and B2S, hidden for B2C, on the QT form and the AR page
+  const dp = await mk('admin@globish.co.th');
+  await dp.goto(B + '/request#qt'); await dp.waitForTimeout(1500); await dp.fill('#q-tax', '0105540000033');
+  for (const [code, shown] of [['G012-00002', true], ['G012-00003', true], ['G012-00001', false]]) {
+    await dp.selectOption('#q-segment', await dp.$eval('#q-segment', (e, c) => [...e.options].find((o) => o.dataset.code === c).value, code)); await dp.waitForTimeout(1200);
+    const vis = await dp.isVisible('#q-deal-wrap'), val = await dp.inputValue('#q-deal'), seg = await dp.inputValue('#q-segment');
+    ok(vis === shown && val === (shown ? 'Recurring/Expansion' : ''), `QT form ${seg}: deal type ${shown ? 'shown from the server' : 'hidden, not sent'} (${vis}, ${val})`);
+  }
+  const SEG = { 'IV-20261100001': 'B2S', 'IV-20261000030': 'B2C' };
+  const da = await mk('admin@globish.co.th');
+  await da.route(/\/api\/invoice-requests\?.*view=ar/, async (rt) => { const r = await rt.fetch(), j = await r.json(); for (const x of j.invoices || []) if (SEG[x.ivNo]) Object.assign(x, { segment: SEG[x.ivNo], dealType: 'Recurring/Expansion', dealTypeBasis: 'within-2y' }); await rt.fulfill({ response: r, json: j }); });
+  await da.goto(B + '/ar'); await da.waitForTimeout(1800); await da.click('#tabs button[data-t="work"]'); await da.waitForTimeout(300);
+  for (const [no, shown] of [['IV-20261100001', true], ['IV-20261000030', false]]) {
+    await da.fill('#f-q', no); await da.waitForTimeout(400);
+    const line = da.locator(`tr[data-iv="${no}"]`); const t1 = await line.innerText({ timeout: 3000 }).catch(() => 'no row'); await line.click({ timeout: 3000 }).catch(() => {}); await da.waitForTimeout(400);
+    const box = await da.locator('h4', { hasText: 'ประเภทดีล' }).count(); await line.click({ timeout: 3000 }).catch(() => {});
+    ok(t1.includes(SEG[no]) && /Recurring/.test(t1) === shown && (box > 0) === shown, `AR ${SEG[no]}: deal type ${shown ? 'on the row and in the box' : 'not shown'} (${t1.replace(/\s+/g, ' ').slice(0, 60)}; box ${box})`);
+  }
+
   // ── mobile: sales pages
   const mp = await mk('benz@globish.co.th', 390);
   for (const u of ['/request#mine', '/request#qt', '/request#inv', '/']) { await mp.goto(B + u); await mp.waitForTimeout(1200); const over = await mp.evaluate(() => document.documentElement.scrollWidth - innerWidth); ok(over <= 1, `mobile ${u}: no sideways scroll (${over}px)`); await mp.screenshot({ path: `/tmp/sales-desk-e2e-shots/ui-m${u.replace(/[\/#]/g, '_')}.png` }); }

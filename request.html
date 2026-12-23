@@ -722,7 +722,7 @@ const clsName = (code, item) => { const g = (CLS || []).find((x) => x.code === c
 // Deal type is not picked by Sales: the server works it out from the PEAK history of the Tax ID
 // (no earlier INV -> New Logo, last one within 2 years -> Recurring/Expansion, older -> New Logo).
 // The form only shows the preview; the value that counts is set when the first INV of the deal is approved in PEAK.
-const DEAL_SEGS = ['B2B']; // customer types the rule covers; the server answer (applies) wins when it has one
+const DEAL_SEGS = ['B2B', 'B2S']; // customer types the rule covers; the server answer (applies) wins when it has one
 const dealLabel = (v) => v === 'Retention' || v === 'Recurring/Expansion' ? 'Recurring/Expansion' : v === 'New Logo' ? 'New Logo' : '';
 const DEAL_WHY = { 'new-taxid': () => 'ไม่พบ INV ของเลขภาษีนี้ใน PEAK', 'within-2y': (d) => `เคยซื้อ ${d.priorIvNo || 'INV'}${d.priorIssueDate ? ' เมื่อ ' + d.priorIssueDate : ''} (ภายใน 2 ปี)`, 'lapsed-2y': (d) => `ซื้อล่าสุด ${d.priorIvNo || 'INV'}${d.priorIssueDate ? ' เมื่อ ' + d.priorIssueDate : ''} เกิน 2 ปีแล้ว` };
 let dealSeq = 0, dealKey = '';

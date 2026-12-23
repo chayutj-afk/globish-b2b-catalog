@@ -1010,7 +1010,7 @@ function taxIdIssues(history) {
   };
 }
 
-// Monthly B2B revenue drill-down for HR Desk (S7): read only. Its own key (REVENUE_EXPORT_KEY, at least 24 characters,
+// Monthly B2B / B2S revenue drill-down for HR Desk (S7): read only. Its own key (REVENUE_EXPORT_KEY, at least 24 characters,
 // header x-export-key), no session; or a signed-in admin / accounting user.
 async function revenueExport(req, res, user) {
   if (!user) {

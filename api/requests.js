@@ -112,7 +112,7 @@ async function create(req, res, user) {
   if (!can(user, 'request')) throw bad('ไม่มีสิทธิ์ขอเอกสาร', 403);
   const type = await require('../lib/types').resolve(req.body && (req.body.customerType || req.body.segment));
   const { r, items } = validate(req.body, type);
-  // B2B: the deal type is the server's, from PEAK history (what the form previewed), never the one sent.
+  // B2B / B2S: the deal type is the server's, from PEAK history (what the form previewed), never the one sent.
   const dealtype = require('../lib/dealtype');
   if (dealtype.applies(r.segment)) {
     try { r.dealType = (await dealtypePreview(r.taxId)).dealType || ''; } catch (e) { r.dealType = ''; }

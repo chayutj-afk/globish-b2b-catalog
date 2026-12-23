@@ -49,17 +49,16 @@ test('fixture: S6 recompute over H2/2026 gives exactly the expected fields (3 ru
     if (want.creditedPreVat !== undefined) assert.equal(Number(r.creditedPreVat || 0), want.creditedPreVat, `${iv}.creditedPreVat`);
   }
   // B2C stays as it was.
-  const z = rows.get('IV-Z1');
-  assert.equal(z.dealType, 'Others'); assert.equal(z.dealTypeBasis || '', '');
+  for (const [iv, want] of Object.entries(FIX.untouched)) for (const k of [...dt.FIELDS, 'dealTypeAt', 'dealTypeManual']) assert.equal(rows.get(iv)[k] || '', want[k] || '', `${iv}.${k}`);
   // The value typed before v3 is kept once.
   assert.equal(rows.get('IV-A1').dealTypeManual, 'Retention');
   assert.equal(rows.get('IV-B1').dealTypeManual, 'New Logo');
   assert.equal(rows.get('IV-D1').dealTypeManual || '', '');
   // Idempotent.
   assert.equal((await dt.refresh({ range: H2 })).changed, 0);
-  // S6 acceptance: no B2B H2 row without a computed deal type.
+  // S6 acceptance: no B2B / B2S H2 row without a computed deal type.
   const inH2 = (r) => { const ms = dt.dayMs(r.issueDate); return ms >= H2.from && ms <= H2.to; };
-  assert.equal((await hub.readTable('Invoices')).filter((r) => r.segment === 'B2B' && inH2(r) && !r.dealTypeBasis).length, 0);
+  assert.equal((await hub.readTable('Invoices')).filter((r) => ['B2B', 'B2S'].includes(r.segment) && inH2(r) && !r.dealTypeBasis).length, 0);
   // Outside the range: history only, not recomputed.
   for (const iv of FIX.outsideRange) assert.equal(rows.get(iv).dealTypeBasis || '', '', iv);
 });
@@ -93,6 +92,39 @@ test('a full credit note on the earlier INV turns the next deal into New Logo; u
   rows = await byNo();
   assert.equal(rows.get('IV-G1').dealType, 'New Logo');
   assert.equal(rows.get('IV-G1').dealTypeBasis, 'new-taxid');
+});
+
+test('B2B and B2S by default; B2C and the other groups are never computed, not even an INV just approved', async () => {
+  for (const s of ['B2B', 'B2S', 'b2s ']) assert.equal(dt.applies(s), true, s);
+  for (const s of ['B2C', 'B2E', 'MaoMao', 'Others', '', undefined]) assert.equal(dt.applies(s), false, String(s));
+  await seedFixture();
+  await dt.after('approve', ['pZ2']); await dt.after('approve', ['pS1']);
+  let rows = await byNo();
+  assert.equal(rows.get('IV-Z2').dealTypeBasis || '', ''); assert.equal(rows.get('IV-Z2').dealType || '', '');
+  assert.equal(rows.get('IV-S1').dealType, 'Recurring/Expansion'); assert.equal(rows.get('IV-S1').priorIvNo, 'IV-S0');
+  // B2S follows later credit notes as B2B does.
+  await hub.appendRows('PeakHistory', [{ kind: 'CN', peakIvId: 'pS0', ivNo: 'IV-S0', issueDate: '01/12/2026', preVat: 9000, status: 'Approved', peakCnId: 'cS0', cnNo: 'CN-S0' }]);
+  await dt.after('history_pull');
+  rows = await byNo();
+  assert.equal(rows.get('IV-S1').dealType, 'New Logo'); assert.equal(rows.get('IV-S1').dealTypeBasis, 'new-taxid');
+  // The export names the group on every line and holds no B2C.
+  await dt.refresh({ range: H2 });
+  const nov = dt.monthly(await dt.inputs(hub), '2026-11');
+  assert.deepEqual(nov.segments, ['B2B', 'B2S']);
+  assert.deepEqual(nov.rows.map((r) => [r.ivNo, r.segment]), [['IV-S1', 'B2S'], ['IV-S2', 'B2S']]);
+});
+
+test('a closed month is recomputed by default: a later full credit note on the old INV moves its KPI, the total stays', async () => {
+  await seedFixture();
+  await dt.refresh({ range: H2 });
+  const before = dt.monthly(await dt.inputs(hub), '2026-09').totals;
+  await hub.appendRows('PeakHistory', [{ kind: 'CN', peakIvId: 'pB0', ivNo: 'IV-B0', issueDate: '15/12/2026', preVat: 9999999, status: 'Approved', peakCnId: 'cB0', cnNo: 'CN-B0' }]);
+  await dt.after('history_pull');
+  const b1 = (await byNo()).get('IV-B1'), after = dt.monthly(await dt.inputs(hub), '2026-09').totals;
+  assert.equal(b1.issueDate.slice(3), '09/2026'); assert.equal(b1.dealType, 'New Logo');
+  assert.equal(after.newLogo, r2(before.newLogo + Number(b1.preVat)));
+  assert.equal(after.recurringExpansion, r2(before.recurringExpansion - Number(b1.preVat)));
+  assert.equal(after.net, before.net);
 });
 
 test('segment list is a setting', async () => {
@@ -172,8 +204,8 @@ test('S7 monthly drill-down: counts, reasons, credit netting, PEAK side', async 
 const R6 = ['dealType', 'dealTypeBasis', 'priorIvNo', 'priorIssueDate', 'dealKey', 'taxId', 'peakIvId', 'preVat'];
 const H2_MONTHS = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
 
-test('fixture covers the 9 Data Engineer cases, each on a B2B row with an expected result', () => {
-  assert.equal(Object.keys(FIX.cases).length, 9);
+test('fixture covers the 9 Data Engineer cases + B2S, each on a row with an expected result', () => {
+  assert.equal(Object.keys(FIX.cases).length, 10);
   for (const [c, ivs] of Object.entries(FIX.cases)) for (const iv of ivs) assert.ok(FIX.expected[iv], `${c}: ${iv} has an expected result`);
 });
 

@@ -1,5 +1,5 @@
 {
- "about": "REQ-B2B-Revenue-DealType v3 S2 fixture (made-up data). history = PeakHistory rows (kind INV|CN; a CN row: peakCnId/cnNo = the credit note, peakIvId/ivNo = the INV it credits). invoices = Invoices (AR) rows. expected = the deal-type fields every B2B Invoices row must get after the recompute over 01/07/2026-31/12/2026. IV-M0 is outside the range (history for case 8, not recomputed). IV-Z1 is B2C and must stay untouched (dealType Others). Dates dd/mm/yyyy.",
+ "about": "REQ-B2B-Revenue-DealType v3 S2 fixture (made-up data). history = PeakHistory rows (kind INV|CN; a CN row: peakCnId/cnNo = the credit note, peakIvId/ivNo = the INV it credits). invoices = Invoices (AR) rows. expected = the deal-type fields every B2B / B2S Invoices row must get after the recompute over 01/07/2026-31/12/2026. IV-M0 is outside the range (history for case 8, not recomputed). IV-Z1 and IV-Z2 are B2C and must stay untouched (IV-Z2 has an earlier INV within 2 years, so computing it by mistake shows). Dates dd/mm/yyyy.",
  "rules": [
   "identity = company tax ID (13 digits starting with 0), else PEAK contact code (keyFallback contactCode); a person's ID card number is not kept and counts as no tax ID",
   "qualifying INV = PEAK status not void/draft/await, AR row not Cancelled/Replaced, pre-VAT > 0, approved credit notes < pre-VAT",
@@ -625,6 +625,91 @@
    "cnNo": "",
    "taxIdFrom": "doc",
    "syncedAt": "01/12/2026 09:00"
+  },
+  {
+   "kind": "INV",
+   "peakIvId": "pS0",
+   "ivNo": "IV-S0",
+   "issueDate": "05/05/2025",
+   "taxId": "0994000000177",
+   "contactCode": "CS",
+   "preVat": 9000,
+   "status": "Approved",
+   "qtNo": "QT-S0",
+   "tag": "",
+   "opportunityId": "",
+   "peakCnId": "",
+   "cnNo": "",
+   "taxIdFrom": "doc",
+   "syncedAt": "01/12/2026 09:00"
+  },
+  {
+   "kind": "INV",
+   "peakIvId": "pS1",
+   "ivNo": "IV-S1",
+   "issueDate": "10/11/2026",
+   "taxId": "0994000000177",
+   "contactCode": "CS",
+   "preVat": 8000,
+   "status": "Approved",
+   "qtNo": "QT-S1",
+   "tag": "",
+   "opportunityId": "",
+   "peakCnId": "",
+   "cnNo": "",
+   "taxIdFrom": "doc",
+   "syncedAt": "01/12/2026 09:00"
+  },
+  {
+   "kind": "INV",
+   "peakIvId": "pS2",
+   "ivNo": "IV-S2",
+   "issueDate": "12/11/2026",
+   "taxId": "0994000000188",
+   "contactCode": "CS2",
+   "preVat": 5000,
+   "status": "Approved",
+   "qtNo": "QT-S2",
+   "tag": "",
+   "opportunityId": "",
+   "peakCnId": "",
+   "cnNo": "",
+   "taxIdFrom": "doc",
+   "syncedAt": "01/12/2026 09:00"
+  },
+  {
+   "kind": "INV",
+   "peakIvId": "pZ0",
+   "ivNo": "IV-Z0",
+   "issueDate": "05/01/2026",
+   "taxId": "0105500000199",
+   "contactCode": "CZ2",
+   "preVat": 2000,
+   "status": "Approved",
+   "qtNo": "QT-Z0",
+   "tag": "",
+   "opportunityId": "",
+   "peakCnId": "",
+   "cnNo": "",
+   "taxIdFrom": "doc",
+   "syncedAt": "01/12/2026 09:00"
+  },
+  {
+   "kind": "INV",
+   "peakIvId": "pZ2",
+   "ivNo": "IV-Z2",
+   "issueDate": "15/11/2026",
+   "taxId": "0105500000199",
+   "contactCode": "CZ2",
+   "preVat": 7000,
+   "status": "Approved",
+   "qtNo": "QT-Z2",
+   "tag": "",
+   "opportunityId": "",
+   "peakCnId": "",
+   "cnNo": "",
+   "taxIdFrom": "doc",
+   "syncedAt": "01/12/2026 09:00"
   }
  ],
  "invoices": [
@@ -891,6 +976,45 @@
    "requestId": "",
    "dealType": "",
    "company": "บริษัท โอ เทรดดิ้ง จำกัด"
+  },
+  {
+   "ivNo": "IV-S1",
+   "peakIvId": "pS1",
+   "issueDate": "10/11/2026",
+   "segment": "B2S",
+   "docStatus": "Active",
+   "preVat": 8000,
+   "taxId": "0994000000177",
+   "clientCode": "CS",
+   "qtNo": "QT-S1",
+   "requestId": "",
+   "dealType": "New Logo"
+  },
+  {
+   "ivNo": "IV-S2",
+   "peakIvId": "pS2",
+   "issueDate": "12/11/2026",
+   "segment": "B2S",
+   "docStatus": "Active",
+   "preVat": 5000,
+   "taxId": "0994000000188",
+   "clientCode": "CS2",
+   "qtNo": "QT-S2",
+   "requestId": "",
+   "dealType": ""
+  },
+  {
+   "ivNo": "IV-Z2",
+   "peakIvId": "pZ2",
+   "issueDate": "15/11/2026",
+   "segment": "B2C",
+   "docStatus": "Active",
+   "preVat": 7000,
+   "taxId": "0105500000199",
+   "clientCode": "CZ2",
+   "qtNo": "QT-Z2",
+   "requestId": "",
+   "dealType": ""
   }
  ],
  "requests": [],
@@ -1040,11 +1164,31 @@
    "priorIssueDate": "01/02/2026",
    "dealKey": "QT-O1",
    "keyFallback": ""
+  },
+  "IV-S1": {
+   "dealType": "Recurring/Expansion",
+   "dealTypeBasis": "within-2y",
+   "priorIvNo": "IV-S0",
+   "priorIssueDate": "05/05/2025",
+   "dealKey": "QT-S1",
+   "keyFallback": ""
+  },
+  "IV-S2": {
+   "dealType": "New Logo",
+   "dealTypeBasis": "new-taxid",
+   "priorIvNo": "",
+   "priorIssueDate": "",
+   "dealKey": "QT-S2",
+   "keyFallback": ""
   }
  },
  "untouched": {
   "IV-Z1": {
    "dealType": "Others",
+   "dealTypeBasis": ""
+  },
+  "IV-Z2": {
+   "dealType": "",
    "dealTypeBasis": ""
   }
  },
@@ -1090,11 +1234,15 @@
   ],
   "9 no deal group (no QT, no opportunity): deal = the INV itself, keyFallback peakIvId": [
    "IV-I1"
+  ],
+  "10 B2S follows the same rule as B2B (B2C stays out: IV-Z1, IV-Z2 in untouched)": [
+   "IV-S1",
+   "IV-S2"
   ]
  },
  "expectedKpiH2": {
-  "newLogo": 255000,
-  "recurringExpansion": 94000
+  "newLogo": 260000,
+  "recurringExpansion": 102000
  },
  "expectedKpiByMonth": {
   "2026-07": {
@@ -1127,6 +1275,14 @@
    "byInvoice": {
     "newLogo": 0,
     "recurringExpansion": 62000
+   }
+  },
+  "2026-11": {
+   "newLogo": 5000,
+   "recurringExpansion": 8000,
+   "byInvoice": {
+    "newLogo": 5000,
+    "recurringExpansion": 8000
    }
   }
  }

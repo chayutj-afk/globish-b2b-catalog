@@ -19,6 +19,8 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
   [s, j] = await pv(X); ok(s === 200 && j.dealType === 'New Logo' && j.basis === 'new-taxid', 'unknown tax ID → New Logo ' + JSON.stringify(j));
   [s, j] = await pv('12345'); ok(s === 400, 'tax ID not 13 digits → 400 ' + s);
   [s, j] = await pv(T, 'B2C'); ok(s === 200 && j.applies === false && !j.dealType, 'B2C is not computed ' + JSON.stringify(j));
+  [s, j] = await pv(T, 'B2S'); ok(s === 200 && j.applies === true && j.dealType === 'Recurring/Expansion' && j.basis === 'within-2y', 'B2S is computed by the same rule ' + JSON.stringify(j));
+  for (const seg of ['B2E', 'MaoMao', 'Others']) { [s, j] = await pv(T, seg); ok(s === 200 && j.applies === false && !j.dealType, seg + ' is not computed'); }
   [s] = await call(null, 'GET', `/api/requests?view=dealtype&taxId=${T}&segment=B2B`); ok(s === 401, 'no session → 401 ' + s);
 
   console.log('── D2. monthly export (S7): access');
@@ -87,6 +89,12 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
   ok(s === 200 && db().Requests.find((r) => r.requestId === q1).dealType === 'Recurring/Expansion', 'B2B QT with the new label accepted ' + (j.error || ''));
   [s, j] = await call(BEE, 'POST', '/api/requests', qt({ dealType: 'New Logo' })); const q2 = j.requestId;
   ok(s === 200 && db().Requests.find((r) => r.requestId === q2).dealType === 'Recurring/Expansion', 'Sales picks New Logo for a known customer → the server keeps Recurring/Expansion ' + (j.error || ''));
+  const svc = (o) => qt({ items: [{ kind: 'service', code: '5136', name: 'Private 1:1 30 hrs', qty: (n++), unitPrice: 9000 }], ...o });
+  [s, j] = await call(ADMIN, 'GET', '/api/services?type=G012-00003'); const b2sSvc = ((j.groups || []).flatMap((g) => g.services)[0] || {}).code;
+  [s, j] = await call(ADMIN, 'POST', '/api/requests', qt({ items: [{ kind: 'service', code: b2sSvc, qty: 1, unitPrice: 9000 }], customerType: 'G012-00003', opportunityId: '', dealType: 'New Logo' })); const qs = db().Requests.find((r) => r.requestId === j.requestId);
+  ok(s === 200 && qs && qs.segment === 'B2S' && qs.dealType === 'Recurring/Expansion', 'B2S QT: the server sets the deal type ' + (j.error || JSON.stringify(qs && [qs.segment, qs.dealType])));
+  [s, j] = await call(ADMIN, 'POST', '/api/requests', svc({ customerType: 'G012-00001', dealType: '' })); const qc = db().Requests.find((r) => r.requestId === j.requestId);
+  ok(s === 200 && qc && qc.segment === 'B2C' && !qc.dealType, 'B2C QT: no deal type is computed ' + (j.error || JSON.stringify(qc && [qc.segment, qc.dealType])));
   [s, j] = await call(BEE, 'POST', '/api/requests', qt({ dealType: '' })); ok(s === 200, 'blank deal type accepted (the server sets it) ' + (j.error || ''));
   [s, j] = await call(BEE, 'POST', '/api/requests', qt({ dealType: 'Retention' })); ok(s === 200, 'the old Retention label is still accepted ' + (j.error || ''));
   [s, j] = await call(BEE, 'POST', '/api/requests', qt({ dealType: 'Upsell' })); ok(s === 400, 'an unknown label refused ' + s);

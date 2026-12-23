@@ -3,6 +3,7 @@
 const fs = require('fs');
 const FILE = process.env.FAKE_PEAK_FILE;
 const trace = (line) => fs.appendFileSync(FILE.replace(/[^/]*$/, 'trace.log'), line + '\n'); // what a request did, in order (stepfault.cjs)
+const shape = require('../peakshape');
 const real = global.fetch;
 const load = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
 const save = (s) => fs.writeFileSync(FILE, JSON.stringify(s, null, 1));
@@ -24,13 +25,7 @@ function pick(list, q) {
   if (q.id) return list.filter((x) => x.id === q.id);
   if (q.code) return list.filter((x) => x.code === q.code);
   if (q.reference) return list.filter((x) => x.reference === q.reference || x.referenceCode === q.reference);
-  // A date-range list (yyyymmdd on the issue date), 10 per page like PEAK.
-  if (q.dateStart || q.dateEnd) {
-    const d = (x) => String(x.issuedDate || '').replace(/-/g, '').slice(0, 8);
-    const hit = list.filter((x) => (!q.dateStart || d(x) >= q.dateStart) && (!q.dateEnd || d(x) <= q.dateEnd));
-    const p = Math.max(1, Number(q.page) || 1);
-    return hit.slice((p - 1) * 10, p * 10);
-  }
+  if (q.dateStart || q.dateEnd) return []; // like PEAK: only /list knows dates
   return list;
 }
 
@@ -51,7 +46,12 @@ global.fetch = async (url, opts = {}) => {
   if (path === '/ClientToken') { s.tok = (s.tok || 0) + 1; out = { PeakClientToken: { token: 'tok' + s.tok, resCode: '200' } }; }
   // Faults of the date-range lists: '429' = always rate limited, 'outside' = the INV list ignores the dates.
   else if (q.dateStart && s.listFault === '429') { save(s); return new Response('{"policy":"e2e"}', { status: 429, headers: { 'retry-after': '0.2' } }); }
-  else if (q.dateStart && s.listFault === 'outside' && path === '/Invoices') out = { PeakInvoices: { resCode: '200', invoices: [{ id: 'out1', code: 'IV-OUT1', status: 'Approve', issuedDate: '20240105', preTaxAmount: 1, netAmount: 1 }] } };
+  else if (q.dateStart && s.listFault === 'outside' && path === '/Invoices/list') out = shape.list('Invoices', [{ id: 'out1', code: 'IV-OUT1', status: 'Approve', issuedDate: '20240105', preTaxAmount: 1, netAmount: 1 }], q, { onlyDates: false });
+  // 'short' = the INV list stops before its own total; 'shape' = an answer with no total at all.
+  else if (q.dateStart && s.listFault === 'short' && path === '/Invoices/list') { out = shape.list('Invoices', s.invoices, q); out.PeakInvoices.totalInvoice += 3; }
+  else if (q.dateStart && s.listFault === 'shape' && path === '/Invoices/list') out = { PeakInvoices: { resCode: '200', invoices: [] } };
+  else if (m === 'GET' && path === '/Invoices/list') out = shape.list('Invoices', s.invoices, q);
+  else if (m === 'GET' && path === '/CreditNotes/list') out = shape.list('CreditNotes', s.creditNotes, q);
   else if (m === 'GET' && path === '/Contacts' && q.code) out = { PeakContacts: { resCode: '200', contacts: s.contacts.filter((c) => c.code === q.code) } };
   else if (m === 'GET' && path === '/Contacts') out = { PeakContacts: { resCode: '200', contacts: s.contacts.filter((c) => c.taxNumber === q.taxId && (!q.branchCode || (c.branchCode || '00000') === q.branchCode)) } };
   else if (m === 'POST' && path === '/Contacts') {
@@ -65,8 +65,8 @@ global.fetch = async (url, opts = {}) => {
     s.quotations.push(d); out = { PeakQuotations: { resCode: '200', quotations: [d] } };
     // PEAK made it but the answer was lost (gateway error after processing).
     if (s.failAfter && new RegExp(s.failAfter).test(`${m} ${path}`)) { save(s); return json({ error: 'gateway' }, 502); }
-  } else if (m === 'GET' && path === '/Invoices') out = { PeakInvoices: { resCode: '200', invoices: pick(s.invoices, q) } };
-  else if (m === 'GET' && path === '/CreditNotes') out = { PeakCreditNotes: { resCode: '200', creditNotes: pick(s.creditNotes, q) } };
+  } else if (m === 'GET' && path === '/Invoices') out = { PeakInvoices: { resCode: '200', invoices: pick(s.invoices, q).map((d) => (q.code || q.id ? { ...d, documentLink: shape.link(d) } : d)) } };
+  else if (m === 'GET' && path === '/CreditNotes') out = shape.detail('CreditNotes', s.creditNotes, q);
   else if (m === 'POST' && path === '/Invoices/createbyquotation') {
     const b = body.PeakInvoices; const qt = s.quotations.find((x) => x.id === b.quotationId || x.code === b.quotationCode);
     if (!qt) { save(s); return json({ PeakInvoices: { resCode: '404', resDesc: 'quotation not found: ' + (b.quotationId || b.quotationCode) } }); }

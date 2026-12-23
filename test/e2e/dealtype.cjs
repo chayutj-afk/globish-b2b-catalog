@@ -66,19 +66,20 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
   [s, j] = await call(ACCT, 'PATCH', '/api/users', { action: 'db_peak_history', from: '2025-03-01', to: '2025-03-31' }); ok(s === 403, 'accounting cannot pull ' + s);
   [s, j] = await dbp('db_peak_history', { from: '2024-06-01', to: '2024-06-30' }); ok(s >= 400 && s < 500, 'before 2024-07-01 refused ' + s);
   [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-04-30' }); ok(s >= 400 && s < 500, 'more than 31 days refused ' + s);
-  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31', dryRun: true }); ok(s === 200 && j.history.read.inv === 12 && !(db().PeakHistory || []).length, 'dry run reads 12 INVs over 2 pages, writes nothing ' + JSON.stringify(j.history && j.history.read));
-  ok(j.history.peakCalls >= 3 + j.history.contactReads && /dry run/.test(j.history.quotaNote) && j.history.truncated === false, 'dry run tells the PEAK quota it used ' + JSON.stringify([j.history.peakCalls, j.history.quotaNote]));
+  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31', dryRun: true }); ok(s === 200 && j.history.read.inv === 12 && j.history.toRead.documents === 12 && !(db().PeakHistory || []).length, 'dry run lists 12 INVs, writes nothing ' + JSON.stringify(j.history && j.history.read));
+  ok(j.history.peakCalls <= 3 && /dry run/.test(j.history.quotaNote) && j.history.truncated === false, 'dry run reads the lists only and tells what a real run needs ' + JSON.stringify([j.history.peakCalls, j.history.quotaNote]));
   [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' });
   const h1 = (db().PeakHistory || []).find((h) => h.peakIvId === 'hX1');
   ok(s === 200 && j.history.added === 12 && h1 && h1.taxId === X && h1.taxIdFrom === 'contact' && h1.issueDate === '10/03/2025', 'pull: 12 rows, tax ID from the PEAK contact ' + JSON.stringify(j.history && [j.history.added, j.history.contactReads]));
   const m3 = (j.history.months || []).find((m) => m.month === '2025-03'); ok(m3 && m3.inv === 12 && m3.invPreVat === 78000, 'month summary = PEAK (12 INVs, 78,000) ' + JSON.stringify(m3));
   [s, j] = await pv(X); ok(j.dealType === 'Recurring/Expansion' && j.priorIssueDate === '10/03/2025', 'the pulled INV is history for the preview ' + JSON.stringify(j));
-  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' }); ok(s === 200 && j.history.added === 0 && db().PeakHistory.length === 12, 'pulling again adds nothing');
+  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' }); ok(s === 200 && j.history.added === 0 && j.history.toRead.documents === 0 && j.history.peakCalls <= 3 && db().PeakHistory.length === 12, 'pulling again adds nothing and reads no document again');
   setPeak((p) => { p.creditNotes.push({ id: 'cnX1', code: 'CN-20250400001', status: 'Approve', invoiceId: 'hX1', invoiceCode: 'IV-20250300001', contactCode: 'CX9', issuedDate: '20250315', preTaxAmount: 1000, netAmount: 1070 }); });
-  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' }); ok(s === 200 && j.history.read.cn === 1, 'a credit note is pulled');
+  [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' }); { const c = (db().PeakHistory || []).find((h) => h.peakCnId === 'cnX1') || {}; ok(s === 200 && j.history.read.cn === 1 && c.peakIvId === 'hX1' && c.status === 'Approve' && Number(c.preVat) === 1000 && c.issueDate === '15/03/2025', 'a credit note is pulled, with the INV it credits ' + JSON.stringify(c)); }
   [s, j] = await pv(X); ok(j.dealType === 'New Logo' && j.basis === 'new-taxid', 'its only INV fully credited → New Logo ' + JSON.stringify(j));
   setPeak((p) => { p.creditNotes[0].status = 'Voided'; p.invoices.find((x) => x.id === 'hX1').status = 'Voided'; p.invoices.find((x) => x.id === 'hX1').isVoid = 1; });
   [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' });
+  ok(j.history.updated === 2 && ['cnX1', 'hX1'].every((id) => db().PeakHistory.some((h) => (h.kind === 'CN' ? h.peakCnId : h.peakIvId) === id && h.status === 'Voided')), 'both voids found though PEAK lists neither ' + JSON.stringify([j.history.read, j.history.updated]));
   [s, j] = await pv(X); ok(j.dealType === 'New Logo', 'credit note voided but INV voided too → still New Logo ' + JSON.stringify(j));
   [s, j] = await dbp('db_history_coverage'); ok(s === 200 && j.coverage && Array.isArray(j.coverage.gaps), 'coverage report: H2 tax IDs without 2 years of history ' + JSON.stringify(j.coverage && j.coverage.h2RowsWithoutFullHistory));
 
@@ -177,7 +178,7 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
   console.log('── D11. a pull that fails: the PEAK calls told (error, SyncLog) = the calls sent, and none is sent later');
   setPeak((p) => { p.creditNotes = p.creditNotes.concat(Array.from({ length: 250 }, (_, i) => ({ id: 'm' + i, code: 'CN-2025020' + i, status: 'Approve', isVoid: 0, contactCode: 'CV', issuedDate: '202502' + String(1 + (i % 28)).padStart(2, '0'), preTaxAmount: 100, netAmount: 107 }))); });
   const nH = db().PeakHistory.length;
-  for (const [fault, re] of [['outside', /นอกช่วงวันที่/], ['429', /429/]]) {
+  for (const [fault, re] of [['outside', /นอกช่วงวันที่/], ['429', /429/], ['short', /จาก \d+ ใบ/], ['shape', /ไม่ใช่รูปแบบที่รู้จัก/]]) {
     setPeak((p) => { p.listFault = fault; }); const c0 = peak().calls.length;
     [s, j] = await dbp('db_peak_history', { from: '2025-02-01', to: '2025-02-28' }); await new Promise((r) => setTimeout(r, 1500));
     const sent = peak().calls.length - c0, told = Number((/ไปแล้ว (\d+) ครั้ง/.exec(j.error) || [])[1]), l = db().SyncLog.filter((x) => x.event === 'history_pull_failed').pop();

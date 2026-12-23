@@ -76,6 +76,7 @@ Vercel แผน Hobby ให้ deploy ได้ไม่เกิน 12 server
     - อ่านได้ไม่เกิน 30 หน้า (300 ใบ) ต่อชนิดเอกสารต่อครั้ง ถ้าถึงเพดานจะได้ `truncated: true` และไม่บันทึกอะไร ให้แบ่งช่วงวันที่สั้นลง ถ้า PEAK ส่งเอกสารนอกช่วงวันที่มา จะหยุดด้วย error ทันที
   - คำนวณใหม่ H2: `db_dealtype_recompute { from, to, dryRun }` (เฉพาะ `OWNER_EMAILS`, dry run เป็นค่าเริ่ม, ค่าเดิมเก็บใน `dealTypeManual`)
   - `PeakHistory` เก็บในฐานข้อมูลเท่านั้น ไม่มีสำเนาใน Google Sheet และไม่ต้องสร้างแท็บ (`DB_ONLY` ใน `lib/hub.js`) เลขบัตรประชาชน (เลข 13 หลักที่ไม่ขึ้นต้นด้วย 0) ไม่ถูกเก็บ
+  - `DealTypeLog` (ฐานข้อมูลเท่านั้น ไม่มีแท็บในชีต): 1 แถวต่อการเปลี่ยนประเภท 1 ครั้งของ INV (`previousDealType`, `dealType`, `dealTypeChangedAt` เวลาไทย, `reason` เช่น `cn:<peakCnId>` / `void:<peakIvId>` / `first-compute`, `trigger`) คำนวณซ้ำแล้วค่าเท่าเดิมไม่เพิ่มแถว export `view=revenue` แสดง INV ของเดือนนั้นที่เปลี่ยนประเภทหลังสิ้นเดือนใน `typeChanges` และผลต่อ KPI ใน `totals.movedAfterMonthEnd`
   - ก่อนใช้กับชีตจริง ต้องเพิ่มหัวคอลัมน์ Invoices BC–BJ ตาม `lib/headers.js`
 
 ## ทดสอบในเครื่อง

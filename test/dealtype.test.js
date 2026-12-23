@@ -127,6 +127,155 @@ test('a closed month is recomputed by default: a later full credit note on the o
   assert.equal(after.net, before.net);
 });
 
+// ---- change log (DealTypeLog)
+const logRows = () => hub.readTable('DealTypeLog');
+const exported = async (m) => dt.monthly(await dt.exportInputs(hub), m);
+const cnB0 = FIX.changeCase.addHistory;
+// The clock of the log (Bangkok time) for one step.
+async function at(when, fn) { const orig = hub.sheetDateTime; hub.sheetDateTime = () => when; try { return await fn(); } finally { hub.sheetDateTime = orig; } }
+
+test('change log: a full CN on an old INV flips an INV of a closed month Recurring/Expansion → New Logo, moves that KPI, and is logged once', async () => {
+  await seedFixture();
+  await at('30/09/2026 18:00', () => dt.refresh({ range: H2 }));
+  const before = await exported('2026-09'), n0 = (await logRows()).length;
+  assert.deepEqual(before.typeChanges, []);
+  assert.deepEqual(before.totals.movedAfterMonthEnd, { lines: 0, newLogo: 0, recurringExpansion: 0, firstCompute: 0 });
+  await hub.appendRows('PeakHistory', [cnB0]);
+  await at('16/12/2026 09:30', () => dt.after('history_pull', ['cB0']));
+  const added = (await logRows()).slice(n0);
+  assert.equal(added.length, 1);
+  const { _row, ...entry } = added[0];
+  assert.deepEqual(entry, { dealTypeChangedAt: '16/12/2026 09:30', ivNo: 'IV-B1', peakIvId: 'pB1', issueDate: '15/09/2026', segment: 'B2B', previousDealType: 'Recurring/Expansion', dealType: 'New Logo',
+    previousBasis: 'within-2y', dealTypeBasis: 'new-taxid', previousPriorIvNo: 'IV-B0', priorIvNo: '', reason: 'cn:cB0', trigger: 'history_pull' });
+  assert.deepEqual(entry, { ...FIX.changeCase.expectedLog, dealTypeChangedAt: '16/12/2026 09:30', trigger: 'history_pull' });
+  const h2 = { newLogo: 0, recurringExpansion: 0 };
+  for (const m of ['07', '08', '09', '10', '11', '12']) { const t = (await exported('2026-' + m)).totals; h2.newLogo += t.newLogo; h2.recurringExpansion += t.recurringExpansion; }
+  assert.deepEqual(h2, FIX.changeCase.expectedKpiH2);
+  const now = await exported('2026-09');
+  assert.deepEqual({ newLogo: now.totals.newLogo, recurringExpansion: now.totals.recurringExpansion }, FIX.changeCase['expectedKpi2026-09']);
+  assert.equal(now.totals.newLogo, before.totals.newLogo + 30000); assert.equal(now.totals.recurringExpansion, before.totals.recurringExpansion - 30000); assert.equal(now.totals.net, before.totals.net);
+  assert.deepEqual(now.totals.movedAfterMonthEnd, { lines: 1, newLogo: 30000, recurringExpansion: -30000, firstCompute: 0 });
+  assert.equal(now.typeChanges.length, 1);
+  const { changes, ...c } = now.typeChanges[0];
+  assert.deepEqual([c.ivNo, c.issueDate, c.amount, c.dealTypeBefore, c.dealType, c.firstCompute, c.countsInKPI], ['IV-B1', '15/09/2026', 30000, 'Recurring/Expansion', 'New Logo', false, true]);
+  assert.deepEqual(changes, [{ previousDealType: 'Recurring/Expansion', dealType: 'New Logo', dealTypeChangedAt: '16/12/2026 09:30', reason: 'cn:cB0', trigger: 'history_pull', previousPriorIvNo: 'IV-B0', priorIvNo: '' }]);
+  const line = now.rows.find((r) => r.line === 'INV' && r.ivNo === 'IV-B1');
+  assert.deepEqual([line.previousDealType, line.dealTypeChangedAt, line.dealTypeChangeReason, line.changedAfterMonthEnd], ['Recurring/Expansion', '16/12/2026 09:30', 'cn:cB0', true]);
+  // Again, both ways: nothing changes, nothing is logged.
+  for (const run of [() => dt.after('history_pull'), () => dt.after('void'), () => dt.refresh({ range: H2 })]) assert.equal((await at('17/12/2026 10:00', run)).changed, 0);
+  assert.equal((await logRows()).length, n0 + 1);
+  assert.deepEqual((await exported('2026-09')).typeChanges, now.typeChanges);
+});
+
+test('change log: void, then a voided CN (moved back): each change has its reason; moved back = listed, KPI not moved', async () => {
+  await seedFixture();
+  await at('30/09/2026 18:00', () => dt.refresh({ range: H2 }));
+  const n0 = (await logRows()).length;
+  const h = (await hub.readTable('PeakHistory')).find((x) => x.peakIvId === 'pB0');
+  await hub.updateRow('PeakHistory', h._row, { status: 'Voided' });
+  await at('01/10/2026 00:05', () => dt.after('void'));
+  assert.deepEqual((await logRows()).slice(n0).map((c) => [c.ivNo, c.reason, c.trigger]), [['IV-B1', 'void:pB0', 'void']]);
+  assert.equal((await exported('2026-09')).typeChanges.length, 1, 'the first minutes of the next month are after month end');
+  // The INV is back in PEAK with a CN, and the CN is then voided.
+  await hub.updateRow('PeakHistory', h._row, { status: 'Approved' });
+  await at('02/10/2026 09:00', () => dt.after('history_pull'));
+  await hub.appendRows('PeakHistory', [cnB0]);
+  await at('03/10/2026 09:00', () => dt.after('history_pull'));
+  const cn = (await hub.readTable('PeakHistory')).find((x) => x.peakCnId === 'cB0');
+  await hub.updateRow('PeakHistory', cn._row, { status: 'Voided' });
+  await at('04/10/2026 09:00', () => dt.after('history_pull'));
+  assert.deepEqual((await logRows()).slice(n0).map((c) => [c.dealType, c.reason]), [['New Logo', 'void:pB0'], ['Recurring/Expansion', 'prior-added:pB0'], ['New Logo', 'cn:cB0'], ['Recurring/Expansion', 'cn-void:cB0']]);
+  const sep = await exported('2026-09');
+  assert.equal(sep.typeChanges[0].changes.length, 4); assert.equal(sep.typeChanges[0].dealTypeBefore, sep.typeChanges[0].dealType);
+  assert.equal(sep.totals.movedAfterMonthEnd.lines, 0);
+});
+
+test('change log: a change inside its own month is logged but not listed; the first compute is marked and never hides a later change', async () => {
+  await seedFixture();
+  await at('20/09/2026 10:00', () => dt.refresh({ include: ['pB1'] }));
+  let log = await logRows();
+  assert.deepEqual(log.map((c) => [c.ivNo, c.previousDealType, c.dealType, c.reason]), [['IV-B1', 'New Logo', 'Recurring/Expansion', 'first-compute']]);
+  assert.deepEqual((await exported('2026-09')).typeChanges, []);
+  assert.equal((await exported('2026-09')).rows.find((r) => r.ivNo === 'IV-B1').changedAfterMonthEnd, false);
+  // Go-live after the month closed: first compute in December, then the CN.
+  await seedFixture();
+  await at('20/12/2026 10:00', () => dt.refresh({ range: H2 }));
+  let sep = await exported('2026-09');
+  assert.deepEqual(sep.typeChanges.map((c) => [c.ivNo, c.firstCompute]), [['IV-B1', true], ['IV-C1', true]]);
+  assert.deepEqual(sep.totals.movedAfterMonthEnd, { lines: 0, newLogo: 0, recurringExpansion: 0, firstCompute: 2 });
+  await hub.appendRows('PeakHistory', [cnB0]);
+  await at('21/12/2026 10:00', () => dt.after('history_pull'));
+  sep = await exported('2026-09');
+  assert.deepEqual(sep.typeChanges.map((c) => [c.ivNo, c.firstCompute, c.dealTypeBefore, c.dealType, c.changes.length]), [['IV-B1', false, 'Recurring/Expansion', 'New Logo', 2], ['IV-C1', true, 'Retention', 'New Logo', 1]]);
+  assert.deepEqual(sep.totals.movedAfterMonthEnd, { lines: 1, newLogo: 30000, recurringExpansion: -30000, firstCompute: 2 });
+  // The rename Retention → Recurring/Expansion and a first type on a blank row are not changes.
+  log = await logRows();
+  for (const r of FIX.invoices) {
+    const want = FIX.expected[r.ivNo], n = log.filter((c) => c.ivNo === r.ivNo && c.reason === 'first-compute').length;
+    if (want) assert.equal(n, r.dealType && (dt.label(r.dealType) || r.dealType) !== want.dealType ? 1 : 0, `${r.ivNo} ${r.dealType || '-'} → ${want.dealType}`);
+  }
+  assert.ok(!log.some((c) => /^IV-Z/.test(c.ivNo)), 'B2C never');
+});
+
+test('change log: a dry run writes none; if the log cannot be written no type moves; a failed row update is retried without a second entry', async () => {
+  await seedFixture();
+  await at('30/09/2026 18:00', () => dt.refresh({ range: H2 }));
+  await hub.appendRows('PeakHistory', [cnB0]);
+  const n0 = (await logRows()).length;
+  const dry = await dt.refresh({ range: H2, dryRun: true });
+  assert.equal(dry.typeChanged, 1); assert.equal(dry.changes.find((c) => c.ivNo === 'IV-B1').reason, 'cn:cB0');
+  assert.equal((await logRows()).length, n0);
+  const orig = { append: hub.appendRows, update: hub.updateRow };
+  try {
+    hub.appendRows = async (t, r) => { if (t === 'DealTypeLog') throw new Error('log down'); return orig.append(t, r); };
+    assert.equal(await dt.after('history_pull'), null);
+    assert.equal((await byNo()).get('IV-B1').dealType, 'Recurring/Expansion');
+    hub.appendRows = orig.append;
+    hub.updateRow = async (t, ...a) => { if (t === 'Invoices') throw new Error('row down'); return orig.update(t, ...a); };
+    await at('16/12/2026 09:00', () => dt.after('history_pull'));
+    assert.equal((await byNo()).get('IV-B1').dealType, 'Recurring/Expansion');
+    assert.deepEqual((await exported('2026-09')).typeChanges, [], 'the row did not move: not reported as changed');
+  } finally { Object.assign(hub, { appendRows: orig.append, updateRow: orig.update }); }
+  await at('16/12/2026 10:00', () => dt.after('history_pull'));
+  const log = (await logRows()).slice(n0);
+  assert.deepEqual(log.map((c) => [c.ivNo, c.dealTypeChangedAt, c.reason]), [['IV-B1', '16/12/2026 10:00', 'cn:cB0']]);
+  assert.equal((await byNo()).get('IV-B1').dealTypeAt, '16/12/2026 10:00');
+});
+
+test('change log: an unreadable log is an error in the export, not an empty list', async () => {
+  await seedFixture();
+  const read = hub.readTable;
+  hub.readTable = async (t, o) => { if (t === 'DealTypeLog') throw new Error('log down'); return read(t, o); };
+  try { await assert.rejects(dt.exportInputs(hub), /log down/); } finally { hub.readTable = read; }
+});
+
+test('an INV row with no PEAK id: the export and the log take the id of PEAK\'s copy (same number and date); the row itself stays blank', async () => {
+  await seedFixture();
+  const row = (await byNo()).get('IV-B1');
+  await hub.updateRow('Invoices', row._row, { peakIvId: '' });
+  await hub.appendRows('PeakHistory', [{ kind: 'INV', peakIvId: 'pB1', ivNo: 'IV-B1', issueDate: '15/09/2026', taxId: '0105500000022', contactCode: 'CB', preVat: 30000, status: 'Approved', qtNo: 'QT-B1' }].filter((h) => !FIX.history.some((x) => x.peakIvId === h.peakIvId)));
+  await at('30/09/2026 18:00', () => dt.refresh({ range: H2 }));
+  await hub.appendRows('PeakHistory', [cnB0]);
+  await at('16/12/2026 09:30', () => dt.after('history_pull'));
+  const sep = await exported('2026-09');
+  assert.equal(sep.rows.find((r) => r.ivNo === 'IV-B1').peakIvId, 'pB1');
+  assert.deepEqual(sep.typeChanges.map((c) => [c.ivNo, c.peakIvId]), [['IV-B1', 'pB1']]);
+  assert.equal((await logRows()).pop().peakIvId, 'pB1');
+  assert.equal((await byNo()).get('IV-B1').peakIvId, '');
+});
+
+test('an Invoices row with every cell blank is skipped everywhere, with no error', async () => {
+  await seedFixture();
+  const blank = Object.fromEntries(hub.TABLES.Invoices.map((c) => [c, '']));
+  const input = await dt.exportInputs(hub);
+  const want = dt.monthly(input, '2026-09');
+  for (const b of [blank, Object.fromEntries(hub.TABLES.Invoices.map((c) => [c, null])), {}]) {
+    const withBlank = { ...input, invoices: [b, ...input.invoices, { ...b }] };
+    assert.deepEqual(dt.monthly(withBlank, '2026-09'), want);
+    assert.equal((await dt.refresh({ range: H2, dryRun: true, input: withBlank })).changes.some((c) => !c.ivNo), false);
+  }
+});
+
 test('segment list is a setting', async () => {
   await seedFixture();
   process.env.DEALTYPE_SEGMENTS = 'B2B,B2C';

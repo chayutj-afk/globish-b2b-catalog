@@ -1285,5 +1285,12 @@
     "recurringExpansion": 8000
    }
   }
- }
+ },
+  "changeCase": {
+    "about": "Run after the H2 recompute: add addHistory (a full credit note, issued in December, on an INV of 2024) and refresh. IV-B1 of September flips Recurring/Expansion -> New Logo; expectedLog = the one new DealTypeLog row (its time is the time of the run). A second refresh changes nothing and logs nothing.",
+    "addHistory": { "kind": "CN", "peakIvId": "pB0", "ivNo": "IV-B0", "issueDate": "15/12/2026", "taxId": "0105500000022", "contactCode": "CB", "preVat": 20000, "status": "Approved", "peakCnId": "cB0", "cnNo": "CN-B0" },
+    "expectedLog": { "ivNo": "IV-B1", "peakIvId": "pB1", "issueDate": "15/09/2026", "segment": "B2B", "previousDealType": "Recurring/Expansion", "dealType": "New Logo", "previousBasis": "within-2y", "dealTypeBasis": "new-taxid", "previousPriorIvNo": "IV-B0", "priorIvNo": "", "reason": "cn:cB0" },
+    "expectedKpi2026-09": { "newLogo": 96000, "recurringExpansion": 0 },
+    "expectedKpiH2": { "newLogo": 290000, "recurringExpansion": 72000 }
+  }
 }

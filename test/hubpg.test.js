@@ -266,6 +266,26 @@ test('PeakHistory stays in the database: no copy, no resync, no import, no sheet
   s.done();
 });
 
+test('DealTypeLog stays in the database too; an Invoices row with no data at all (like row 298 on Production) is skipped by every read', async () => {
+  const { hub, impl, calls, done } = stubbed();
+  const db = require('../lib/db');
+  assert.ok(hub.DB_ONLY.has('DealTypeLog') && !('DealTypeLog' in require('../lib/headers')));
+  await impl.appendRows('DealTypeLog', [{ dealTypeChangedAt: '16/12/2026 09:30', ivNo: 'IV-1', previousDealType: 'Recurring/Expansion', dealType: 'New Logo', reason: 'cn:c1' }]);
+  await impl.flush();
+  assert.strictEqual((await impl.readTable('DealTypeLog'))[0].reason, 'cn:c1');
+  await assert.rejects(impl.resyncTab('DealTypeLog'), /ฐานข้อมูลเท่านั้น/);
+  assert.deepStrictEqual(calls, []); assert.deepStrictEqual(await impl.dirtyTabs(), []);
+  const inv = (n, iso) => ({ ivNo: `IV-${n}`, peakIvId: `p${n}`, issueDate: iso, segment: 'B2B', docStatus: 'Active', preVat: 1000, taxId: '0105500000011' });
+  await impl.appendRows('Invoices', [inv(1, '05/08/2026'), inv(2, '05/09/2026')]);
+  const nulls = JSON.stringify(Object.fromEntries(hub.TABLES.Invoices.map((c) => [c, null])));
+  await db.query(`INSERT INTO hub_rows (tab, row, data) VALUES ('Invoices', 298, '{}'), ('Invoices', 299, $1)`, [nulls]);
+  const rows = await impl.readTable('Invoices');
+  assert.deepStrictEqual(rows.map((r) => r.ivNo), ['IV-1', 'IV-2']);
+  const m = require('../lib/dealtype').monthly({ invoices: rows, history: [], requests: [], log: [] }, '2026-09');
+  assert.strictEqual(m.rows.length, 1);
+  await impl.flush(); done();
+});
+
 test('updateRow on a row that no longer exists writes nothing and leaves a note', async () => {
   const pg = fresh('pg');
   await pg.appendRows('Users', [{ email: 'a@globish.co.th' }]);

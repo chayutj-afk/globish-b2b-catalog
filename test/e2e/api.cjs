@@ -449,7 +449,7 @@ const seen = (r) => `${r.status}|${r.updatedAt || ''}`;
   setPeak((p) => { const x = p.invoices.find((y) => y.id === a9.peakIvId); x.status = 'Approve'; x.issuedDate = '20261120'; });
   [s, j] = await hook('invoice', { PeakInvoices: { invoices: [{ id: a9.peakIvId }] }, eventType: 'Edit' });
   ok(j.results[0] === 'issued' && arRow(a9.peakIvNo) && arRow(a9.peakIvNo).ivNo, 'id-only event: INV issued with its number: ' + j.results[0]);
-  ok(db().Invoices.every((x) => x.ivNo), 'no AR row without an INV number');
+  ok(db().Invoices.every((x) => x.ivNo || Object.values(x).every((v) => v === '')), 'no AR row without an INV number');
   // another PEAK document reusing our INV number is voided: ours must stay
   [s, j] = await hook('invoice', { PeakInvoices: { invoices: [{ id: 'twin-x', code: a9.peakIvNo, status: 'Void', isVoid: 1, products: [] }] }, eventType: 'Void' });
   ok(arRow(a9.peakIvNo).docStatus === 'Active' && ivr(iv9).status === 'iv_issued', 'void of a twin with the same number ignored: ' + j.results[0]);

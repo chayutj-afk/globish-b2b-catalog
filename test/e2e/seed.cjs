@@ -36,7 +36,8 @@ const hub = require('../../lib/hub');
     A('IV-20261000030', '20/10/2026', { salesEmail: 'ลาออก', salesName: 'ลาออก', preVat: '20000', ivRequestId: 'LEGACY-IV-20261000030', company: 'ไดอิจิ' }),
     A('IV-20250500001', '01/05/2025', { salesEmail: '', salesName: '', preVat: '15000', followStatus: 'ตรวจสถานะกับ PEAK (ข้อมูลเก่า)', company: 'เก่า 2025' }),
     A('IV-20260900005', '05/09/2026', { salesEmail: 'kook@globish.co.th', salesName: 'Kawinthida (Kookkai)', preVat: '60000', paidDate: '01/10/2026', paidAmount: '62400', paymentMethod: 'Bank Transfer', company: 'จ่ายแล้ว' }),
-    A('IV-20260800009', '09/08/2026', { salesEmail: 'benz@globish.co.th', salesName: 'Chattraya (Benz)', segment: 'B2C', preVat: '14859.81', company: 'B2C ค้าง' })]);
+    A('IV-20260800009', '09/08/2026', { salesEmail: 'benz@globish.co.th', salesName: 'Chattraya (Benz)', segment: 'B2C', preVat: '14859.81', company: 'B2C ค้าง' }),
+    {}]); // a row with every cell blank, like row 298 of the real Invoices tab: every page and job must skip it
   if (process.env.HUB_MODE === 'pg') await require('../../lib/db').close();
   console.log('seeded');
 })().catch((e) => { console.error(e); process.exit(1); });

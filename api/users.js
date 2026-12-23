@@ -96,7 +96,7 @@ async function dbAction(me, b) {
     const out = await dealtype.refresh({ range: { from, to }, dryRun });
     if (!dryRun) await hub.log('dealtype', 'recompute', `${day(b.from)}..${day(b.to)}`, `${me.email} · ${out.changed} rows`);
     const left = (await hub.readTable('Invoices')).filter((r) => { const ms = dealtype.dayMs(r.issueDate); return r.ivNo && dealtype.applies(r.segment) && ms !== null && ms >= from && ms <= to && !r.dealTypeBasis; }).length;
-    return { recompute: { dryRun, changed: out.changed, changes: out.changes.slice(0, 500), withoutComputed: dryRun ? undefined : left } };
+    return { recompute: { dryRun, changed: out.changed, typeChanged: out.typeChanged, changes: out.changes.slice(0, 500), withoutComputed: dryRun ? undefined : left } };
   }
   throw Object.assign(new Error('คำสั่งไม่ถูกต้อง'), { status: 400 });
 }

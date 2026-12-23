@@ -113,5 +113,36 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
   ok(list.filter((r) => r.taxIdIssue === 'blank').every((r) => r.taxIdMissing), 'R1: taxIdIssue blank ⇒ taxIdMissing');
   [s, j] = await dbp('db_history_coverage');
   ok(s === 200 && j.coverage && j.coverage.taxIdMissing && j.coverage.taxIdMissing.withoutFlag === 0, 'R1: coverage reports H2 blank tax IDs, none without the flag ' + JSON.stringify(j.coverage && j.coverage.taxIdMissing && [j.coverage.taxIdMissing.rows, j.coverage.taxIdMissing.withoutFlag]));
+
+  console.log('── D8. a CN on an old INV flips an INV of a closed month: KPI moves, one log entry per INV, listed in the export');
+  // PEAK's copies of the two earlier INVs of T, then their full credit notes (issued in December).
+  setPeak((p) => { p.invoices.push({ id: 'hT5', code: 'IV-20250500001', status: 'Approve', isVoid: 0, contactCode: 'CX9', issuedDate: '20250501', taxNumber: T, preTaxAmount: 15000, netAmount: 16050, products: [] },
+    { id: 'hT8', code: 'IV-20260800009', status: 'Approve', isVoid: 0, contactCode: 'CX9', issuedDate: '20260809', taxNumber: T, preTaxAmount: 14859.81, netAmount: 15900, products: [] }); });
+  for (const [from, to] of [['2025-05-01', '2025-05-31'], ['2026-08-01', '2026-08-31']]) { [s, j] = await dbp('db_peak_history', { from, to }); ok(s === 200 && j.history.added === 1, `history ${from.slice(0, 7)} pulled ` + (j.error || '')); }
+  const X8 = { 'x-export-key': KEY }, logs = () => db().DealTypeLog || [];
+  const [, oct0] = await exp('2026-10', X8); const n0 = logs().length;
+  ok(ar('IV-20261000030').dealType === 'Recurring/Expansion' && oct0.totals.recurringExpansion === 20000 && oct0.typeChanges.length === 0, 'before: October Recurring/Expansion 20,000, no change listed ' + JSON.stringify([oct0.totals, oct0.typeChanges]));
+  const cnT = (id, iv, no, amt) => setPeak((p) => { p.creditNotes.push({ id, code: 'CN-' + id, status: 'Approve', invoiceId: iv, invoiceCode: no, contactCode: 'CX9', issuedDate: '20261215', preTaxAmount: amt, netAmount: amt * 1.07 }); });
+  const dec = () => dbp('db_peak_history', { from: '2026-12-01', to: '2026-12-31' });
+  cnT('cnT5', 'hT5', 'IV-20250500001', 15000); [s, j] = await dec();
+  ok(s === 200 && logs().length === n0 && ar('IV-20261000030').dealType === 'Recurring/Expansion', 'CN on the 2025 INV: the August one still counts, no change, no log ' + (j.error || ''));
+  cnT('cnT8', 'hT8', 'IV-20260800009', 14859.81); [s, j] = await dec();
+  const lg = logs().slice(n0).sort((a, b) => (a.ivNo < b.ivNo ? 1 : -1)); // October, then the September INV cancelled in D4
+  ok(s === 200 && ar('IV-20261000030').dealType === 'New Logo' && lg.length === 2 && lg[1].ivNo === 'IV-20260900005' && lg[0].ivNo === 'IV-20261000030' && lg[0].previousDealType === 'Recurring/Expansion' && lg[0].dealType === 'New Logo' && lg[0].reason === 'cn:cnT8' && lg[0].trigger === 'history_pull' && lg[0].dealTypeChangedAt, 'CN on the August INV: October INV → New Logo, one log entry for it and one for the cancelled September INV ' + JSON.stringify(lg));
+  const [, oct1] = await exp('2026-10', X8); const tc = oct1.typeChanges || [];
+  ok(oct1.totals.newLogo === 20000 && oct1.totals.recurringExpansion === 0 && oct1.totals.net === oct0.totals.net, 'October KPI: 20,000 moved to New Logo, net the same ' + JSON.stringify(oct1.totals));
+  ok(tc.length === 1 && tc[0].ivNo === 'IV-20261000030' && tc[0].dealTypeBefore === 'Recurring/Expansion' && tc[0].dealType === 'New Logo' && tc[0].changes[0].reason === 'cn:cnT8' && oct1.totals.movedAfterMonthEnd.newLogo === 20000, 'the export lists it ' + JSON.stringify(tc));
+  const [, sep1] = await exp('2026-09', X8);
+  ok(sep1.typeChanges.length === 1 && sep1.typeChanges[0].countsInKPI === false && sep1.totals.movedAfterMonthEnd.lines === 0 && sep1.totals.net === 0, 'the cancelled September INV is listed but moves no KPI ' + JSON.stringify(sep1.typeChanges.map((c) => [c.ivNo, c.countsInKPI])));
+  if (process.env.SAMPLE_OUT) require('fs').writeFileSync(process.env.SAMPLE_OUT, JSON.stringify(oct1, null, 2) + '\n');
+  [s, j] = await dec(); [s, j] = await dbp('db_dealtype_recompute', { dryRun: false });
+  ok(s === 200 && j.recompute.changed === 0 && logs().length === n0 + 2, 'pulled and recomputed again: nothing changes, no second entry ' + JSON.stringify(j.recompute && [j.recompute.changed, logs().length - n0]));
+
+  console.log('── D9. the Invoices row with every cell blank (seed) is skipped');
+  [s, j] = await call(ACCT, 'GET', '/api/invoice-requests?view=ar'); const all = j.rows || j.invoices || [];
+  ok(s === 200 && all.length > 0 && all.every((r) => r.ivNo), 'AR list: 200, no blank row');
+  for (const m of ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']) { [s, j] = await exp(m, X8); ok(s === 200 && j.rows.every((r) => r.ivNo), 'export ' + m + ': 200, no blank row'); }
+  [s, j] = await dbp('db_history_coverage'); ok(s === 200, 'coverage report 200 ' + s);
+  ok(!db().SyncLog.some((l) => l.event === 'refresh_failed'), 'no failed deal type run in the log');
   done();
 })().catch((e) => { console.error('CRASH', e); ok(false, 'CRASH: ' + e.message); done(); process.exitCode = 1; });

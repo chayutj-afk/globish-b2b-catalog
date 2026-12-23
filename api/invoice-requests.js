@@ -1019,7 +1019,7 @@ async function revenueExport(req, res, user) {
     if (key.length < 24 || got.length !== key.length || !require('crypto').timingSafeEqual(Buffer.from(got), Buffer.from(key))) throw bad('ไม่ได้รับอนุญาต', 401);
   } else if (!isOp(user) && !can(user, 'users')) throw bad('เฉพาะฝ่ายบัญชี / ผู้ดูแล', 403);
   const dealtype = require('../lib/dealtype');
-  const out = dealtype.monthly(await dealtype.inputs(hub), text(req.query.month, 7));
+  const out = dealtype.monthly(await dealtype.exportInputs(hub), text(req.query.month, 7));
   await hub.log('dealtype', 'revenue_export', out.month, user ? user.email : 'x-export-key').catch(() => {});
   return res.status(200).json({ ok: true, ...out });
 }

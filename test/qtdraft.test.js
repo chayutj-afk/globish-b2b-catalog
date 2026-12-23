@@ -58,7 +58,7 @@ test('no / several contacts → needs_contact; missing service code → needs_se
   assert.match((await qtdraft.createForRequest(row, lines, users)).fields.peakNote, /2 รหัส/);
   stub();
   assert.equal((await qtdraft.createForRequest(row, [{ ...lines[0], peakServiceCode: '' }], users)).fields.status, 'needs_service_code');
-  assert.equal((await qtdraft.createForRequest(row, [{ ...lines[0], salesNote: 'เรียน ม.ค.' }], users)).defer, 'notes');
+  assert.equal((await qtdraft.createForRequest(row, [{ ...lines[0], salesNote: 'เรียน ม.ค.' }], users)).defer, 'nokey');
 });
 
 test('B2B before VAT → taxStatus 0, exact pre-VAT check', async () => {
@@ -80,7 +80,7 @@ test('customer not in PEAK + new-customer details → contact created first, the
   assert.equal(calls.create[0].PeakQuotations.quotations[0].contactCode, 'C20001');
   // A request with notes is still deferred to the sync, but the contact is already made.
   const d = await qtdraft.createForRequest({ ...row, clientCode: '', company: 'X', newContact: nc }, [{ ...lines[0], salesNote: 'n' }], users);
-  assert.equal(d.defer, 'notes');
+  assert.equal(d.defer, 'nokey');
   assert.equal(d.fields.clientCode, 'C20001');
 });
 
@@ -123,4 +123,25 @@ test('QT edited in PEAK → RequestLines qty / price / discount follow PEAK', as
     assert.deepEqual(writes[0], ['RequestLines', 7, { qty: 10, unitPrice: 15515 }]);
     assert.equal((await syncFromPeak('REQ-1', { products: [{ productCode: 'X', quantity: 1, price: 1 }] })).changed, 0);
   } finally { hub.readTable = oRead; hub.updateRow = oUpd; }
+});
+
+test('Draft made, then PEAK busy while checking it → qt_error that keeps the QT number (no second Draft on retry)', async () => {
+  stub({ getQuotation: async () => { throw new Error('PEAK 503 Service Unavailable'); } });
+  const r = await qtdraft.createForRequest(row, lines, users);
+  assert.equal(r.fields.status, 'qt_error');
+  assert.equal(r.fields.peakQtNo, 'QO-1');
+  assert.equal(r.fields.peakQtId, 'q1');
+  assert.match(r.fields.peakNote, /ห้ามสร้างใหม่/);
+  stub({ classify: async () => { const e = new Error('rate'); e.rateLimited = true; throw e; }, getService: async () => { throw new Error('PEAK 502'); } });
+  const r2 = await qtdraft.createForRequest(row, lines, users);
+  assert.equal(r2.fields.status, 'qt_error');
+  assert.equal(r2.fields.peakQtId, 'q1');
+});
+
+test('amountProblem compares the QT with the request totals', () => {
+  assert.equal(qtdraft.amountProblem({ preTaxAmount: 16728.97, netAmount: 17900 }, row), '');
+  assert.match(qtdraft.amountProblem({ preTaxAmount: 15000, netAmount: 16050 }, row), /16050/);
+  const b2b = { ...row, segment: 'B2B', vatMode: 'excl', totalPreVat: '16,000' };
+  assert.equal(qtdraft.amountProblem({ preTaxAmount: 16000, netAmount: 17120 }, b2b), '');
+  assert.match(qtdraft.amountProblem({ preTaxAmount: 15000, netAmount: 16050 }, b2b), /15000/);
 });

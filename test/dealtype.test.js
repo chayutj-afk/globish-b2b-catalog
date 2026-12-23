@@ -58,7 +58,10 @@ test('fixture: S6 recompute over H2/2026 gives exactly the expected fields (3 ru
   // Idempotent.
   assert.equal((await dt.refresh({ range: H2 })).changed, 0);
   // S6 acceptance: no B2B H2 row without a computed deal type.
-  assert.equal((await hub.readTable('Invoices')).filter((r) => r.segment === 'B2B' && !r.dealTypeBasis).length, 0);
+  const inH2 = (r) => { const ms = dt.dayMs(r.issueDate); return ms >= H2.from && ms <= H2.to; };
+  assert.equal((await hub.readTable('Invoices')).filter((r) => r.segment === 'B2B' && inH2(r) && !r.dealTypeBasis).length, 0);
+  // Outside the range: history only, not recomputed.
+  for (const iv of FIX.outsideRange) assert.equal(rows.get(iv).dealTypeBasis || '', '', iv);
 });
 
 test('dry run writes nothing', async () => {
@@ -164,6 +167,94 @@ test('S7 monthly drill-down: counts, reasons, credit netting, PEAK side', async 
   assert.equal(aug.peak.cnPreVat, 5000);
   assert.equal(aug.totals.diffVsPeak, 0, JSON.stringify([aug.totals, aug.peak]));
   assert.throws(() => dt.monthly(input, '2026-8'), /YYYY-MM/);
+});
+
+const R6 = ['dealType', 'dealTypeBasis', 'priorIvNo', 'priorIssueDate', 'dealKey', 'taxId', 'peakIvId', 'preVat'];
+const H2_MONTHS = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+
+test('fixture covers the 9 Data Engineer cases, each on a B2B row with an expected result', () => {
+  assert.equal(Object.keys(FIX.cases).length, 9);
+  for (const [c, ivs] of Object.entries(FIX.cases)) for (const iv of ivs) assert.ok(FIX.expected[iv], `${c}: ${iv} has an expected result`);
+});
+
+test('R1 taxIdMissing: every row with no 13-digit tax ID is flagged and keys on the PEAK contact code', async () => {
+  await seedFixture();
+  await dt.refresh({ range: H2 });
+  assert.equal(dt.taxIdMissing({ taxId: '' }), true);
+  assert.equal(dt.taxIdMissing({ taxId: '010550000001' }), true, '12 digits');
+  assert.equal(dt.taxIdMissing({ taxId: '0105-5000-00011' }), false, 'dashes are fine');
+  assert.equal(dt.taxIdMissing({ taxId: '0105500000011' }), false);
+  // A blank tax ID on a peak-auto row and on an imported row of another segment (R1 covers every source / segment).
+  await hub.appendRows('Invoices', [{ ivNo: 'IV-Q1', peakIvId: 'pQ1', issueDate: '02/11/2026', segment: 'B2B', docStatus: 'Active', preVat: 1000, taxId: '', clientCode: 'CQ', source: 'peak-auto' },
+    { ivNo: 'IV-Q2', issueDate: '03/11/2026', segment: 'B2S', docStatus: 'Active', preVat: 500, taxId: '', clientCode: 'CQ2', source: 'import' }]);
+  await dt.refresh({ range: H2 });
+  const cov = (await ph.coverage()).taxIdMissing;
+  assert.deepEqual(cov.ivNos.sort(), ['IV-H1', 'IV-Q1', 'IV-Q2']);
+  assert.equal(cov.withoutFlag, 0, 'H2 rows with a blank tax ID and no flag');
+  assert.equal(cov.withoutContactCode, 0);
+  const rows = await byNo();
+  assert.equal(rows.get('IV-Q1').keyFallback, 'contactCode,peakIvId');
+  assert.equal(rows.get('IV-Q1').dealType, 'New Logo');
+  const nov = dt.monthly(await dt.inputs(hub), '2026-11').rows.find((r) => r.ivNo === 'IV-Q1');
+  assert.equal(nov.taxIdMissing, true); assert.equal(nov.contactCode, 'CQ'); assert.match(nov.notes, /taxid-missing:key=CQ/);
+});
+
+test('R6 export: every row has the trace fields and the counted rows add up to the KPI, month by month and over H2', async () => {
+  await seedFixture();
+  await dt.refresh({ range: H2 });
+  const input = await dt.inputs(hub);
+  let kpi = { newLogo: 0, recurringExpansion: 0 }, sum = { newLogo: 0, recurringExpansion: 0 };
+  for (const m of H2_MONTHS) {
+    const out = dt.monthly(input, m);
+    for (const r of out.rows) for (const k of R6) assert.ok(k in r, `${m} ${r.ivNo} has ${k}`);
+    for (const r of out.rows.filter((x) => x.line === 'INV' && x.countsInKPI)) { assert.ok(r.peakIvId && r.dealKey && r.dealTypeBasis, r.ivNo); assert.ok(r.taxId || r.taxIdMissing || /personal-id/.test(r.notes), r.ivNo); }
+    kpi.newLogo += out.totals.newLogo; kpi.recurringExpansion += out.totals.recurringExpansion;
+    for (const r of out.rows.filter((x) => x.countsInKPI)) sum[r.dealType === 'New Logo' ? 'newLogo' : 'recurringExpansion'] += r.amount;
+    assert.equal(r2(out.totals.byInvoice.newLogo + out.totals.byInvoice.recurringExpansion), out.totals.net, m);
+    const want = FIX.expectedKpiByMonth[m];
+    if (want) assert.deepEqual({ newLogo: out.totals.newLogo, recurringExpansion: out.totals.recurringExpansion, byInvoice: out.totals.byInvoice }, want, m);
+  }
+  assert.deepEqual({ newLogo: r2(sum.newLogo), recurringExpansion: r2(sum.recurringExpansion) }, { newLogo: r2(kpi.newLogo), recurringExpansion: r2(kpi.recurringExpansion) });
+  // The fixture's H2 KPI (pre-VAT, net of credit notes), for the Data Engineer's re-run.
+  assert.deepEqual({ newLogo: r2(kpi.newLogo), recurringExpansion: r2(kpi.recurringExpansion) }, FIX.expectedKpiH2);
+});
+
+test('R5: per-INV and per-deal results may differ; every difference is explained on its INV', async () => {
+  await seedFixture();
+  await dt.refresh({ range: H2 });
+  const input = await dt.inputs(hub);
+  const all = H2_MONTHS.flatMap((m) => dt.monthly(input, m).rows.filter((r) => r.line === 'INV'));
+  const row = (iv) => all.find((r) => r.ivNo === iv);
+  // 2nd installment: the deal says New Logo (its first INV IV-A1 was the first purchase); alone, IV-A2 would be a repeat.
+  const a2 = row('IV-A2');
+  assert.equal(a2.dealType, 'New Logo'); assert.equal(a2.invoiceDealType, 'Recurring/Expansion'); assert.equal(a2.invoicePriorIvNo, 'IV-A1');
+  assert.equal(a2.firstIvNo, 'IV-A1'); assert.match(a2.notes, /deal-vs-invoice:first INV of deal IV-A1/);
+  assert.equal(row('IV-J2').invoiceDealType, 'Recurring/Expansion'); assert.match(row('IV-J2').notes, /deal-vs-invoice/);
+  // First INVs agree.
+  assert.equal(row('IV-A1').invoiceDealType, 'New Logo'); assert.doesNotMatch(row('IV-A1').notes, /deal-vs-invoice/);
+  // Every row whose two results differ carries the note, and only those.
+  for (const r of all.filter((x) => x.countsInKPI)) assert.equal(/deal-vs-invoice/.test(r.notes), r.invoiceDealType !== r.dealType, r.ivNo);
+  // The deal-vs-invoice totals are the sum of those rows.
+  const oct = dt.monthly(input, '2026-10');
+  assert.deepEqual(oct.totals.dealVsInvoice, { rows: 1, amount: 50000 });
+  assert.equal(oct.totals.byInvoice.recurringExpansion - oct.totals.recurringExpansion, 50000);
+  // No deal group: the INV is its own deal, flagged.
+  const i1 = row('IV-I1');
+  assert.equal(i1.keyFallback, 'peakIvId'); assert.equal(i1.dealKey, 'pI1'); assert.match(i1.notes, /no-deal-group/);
+});
+
+test('one company under several tax IDs, and one tax ID under several contact codes: by the rule, with a note', async () => {
+  await seedFixture();
+  await dt.refresh({ range: H2 });
+  const input = await dt.inputs(hub);
+  const rows = H2_MONTHS.flatMap((m) => dt.monthly(input, m).rows);
+  const m1 = rows.find((r) => r.ivNo === 'IV-M1');
+  assert.equal(m1.dealType, 'New Logo', 'another tax ID of the same group is another customer');
+  assert.match(m1.notes, /company-multi-taxid:0105500000144/);
+  const o1 = rows.find((r) => r.ivNo === 'IV-O1');
+  assert.equal(o1.dealType, 'Recurring/Expansion'); assert.equal(o1.priorIvNo, 'IV-O0');
+  assert.match(o1.notes, /taxid-multi-contact:CO1\|CO2|taxid-multi-contact:CO2\|CO1/);
+  assert.equal(dt.nameKey('บริษัท มัลติ กรุ๊ป จำกัด'), dt.nameKey('มัลติ กรุ๊ป จำกัด (มหาชน)'));
 });
 
 test('S1 pull: list pages, tax ID from the contact when the document has none, upsert by PEAK id, per-month summary', async () => {

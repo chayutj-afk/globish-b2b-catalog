@@ -19,6 +19,7 @@ Vercel แผน Hobby ให้ deploy ได้ไม่เกิน 12 server
 - `/request` ขอเอกสาร: แท็บ ขอ QT / ขอ INV / คำขอของฉัน
 - `/catalog` B2B Standard Catalog: คำนวณราคาแล้ว "เพิ่มเข้าคำขอ" (ตะกร้าเก็บใน browser แชร์กับ `/request`)
 - `/ar` ตามหนี้ (ฝ่ายบัญชี): แต่ละ INV แสดงประเภทดีล เหตุผล และ INV ก่อนหน้า (อ่านอย่างเดียว) การ์ด / ตัวกรอง "Tax ID ว่าง / ไม่ตรง PEAK" รวมใบที่ยังคำนวณประเภทดีลไม่ได้: แก้เลขภาษีใน PEAK แล้วกด ↻ อัปเดตจาก PEAK
+  - ใบที่ไม่มี Tax ID (รวม peak-auto / import) ใช้รหัสผู้ติดต่อ PEAK เป็นตัวระบุลูกค้าแทน และติดธง `taxIdMissing` ทุกใบ; export `view=revenue` มี dealType, dealTypeBasis, priorIvNo, priorIssueDate, dealKey, taxId, peakIvId, preVat ทุกแถว พร้อมผลแบบราย INV (`invoiceDealType`) และ `notes` อธิบายเมื่อผลรายดีลกับราย INV ต่างกัน
 
 ทุกหน้าต้องเข้าสู่ระบบด้วย Google บัญชี @globish.co.th (`middleware.js` + `/api/auth/*`) สิทธิ์: ทุกคนที่เข้าสู่ระบบถูกบันทึกในแท็บ `Users` และเริ่มเป็น Sales ผู้ดูแลสิทธิ์ (finance@ และ chayut.j@ หรือเพิ่มใน `ADMIN_EMAILS`) เปลี่ยนเป็น Accountant / Admin ได้ที่ `/users`
 

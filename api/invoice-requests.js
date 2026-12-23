@@ -984,7 +984,9 @@ async function arList(req, res, user) {
     wh: (() => { const xs = (rounds.get(String(r.ivNo).toUpperCase()) || []).filter((x) => x.wh).map((x) => ({ noticeId: x.noticeId, paidDate: x.paidDate, amount: x.amount, order: x.wh.order, receipt: x.wh.receipt, rt: x.rt || '' })); return xs.length ? xs : undefined; })() }));
   // Tax ID hygiene (S5): rows of the deal-type groups with no 13-digit tax ID, or one that differs from PEAK's copy of the INV.
   const taxIssue = taxIdIssues(peakHist);
-  for (const r of out) Object.assign(r, taxIssue(r));
+  // R1: taxIdMissing on every row (any segment / source); for a live deal-type row it is the same test as taxIdIssue 'blank'.
+  const dealtypeLib = require('../lib/dealtype');
+  for (const r of out) Object.assign(r, taxIssue(r), { taxIdMissing: dealtypeLib.taxIdMissing(r) });
   const taxFix = all.filter((r) => taxIssue(r).taxIdIssue).length;
   const canOwner = isOp(user) || can(user, 'team_view');
   const owners = canOwner ? (await users.list()).filter((u) => ['sales', 'lead'].includes(u.role)).map((u) => ({ email: u.email, name: u.name || u.email })) : [];
@@ -999,7 +1001,7 @@ function taxIdIssues(history) {
   return (r) => {
     if (!dealtype.applies(r.segment) || ['Cancelled', 'Replaced'].includes(r.docStatus)) return {};
     const t = String(r.taxId || '').replace(/\D/g, ''), p = peakTax.get(r.peakIvId) || '';
-    if (t.length !== 13) return { taxIdIssue: 'blank', peakTaxId: p.length === 13 ? p : undefined };
+    if (dealtype.taxIdMissing(r)) return { taxIdIssue: 'blank', peakTaxId: p.length === 13 ? p : undefined };
     if (p.length === 13 && p !== t) return { taxIdIssue: 'mismatch', peakTaxId: p };
     return {};
   };

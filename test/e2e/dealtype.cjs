@@ -51,6 +51,10 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
   [s, j] = await call(ACCT, 'GET', '/api/invoice-requests?view=revenue&month=2026-10');
   const t10 = j.totals || {}; ok(s === 200 && t10.counted === 1 && t10.recurringExpansion === 20000 && t10.newLogo === 0 && t10.net === t10.newLogo + t10.recurringExpansion, 'accounting reads October: totals = the rows ' + JSON.stringify(t10));
   ok((j.rows || []).every((r) => !r.taxId || /^0\d{12}$/.test(r.taxId)), 'only company tax IDs are shown');
+  const R6 = ['dealType', 'dealTypeBasis', 'priorIvNo', 'priorIssueDate', 'dealKey', 'taxId', 'peakIvId', 'preVat', 'taxIdMissing', 'contactCode', 'invoiceDealType', 'notes'];
+  ok((j.rows || []).length > 0 && j.rows.every((r) => R6.every((k) => k in r)), 'R6: every export row carries the trace fields');
+  const cs = (j.rows || []).filter((r) => r.countsInKPI).reduce((t, r) => t + r.amount, 0);
+  ok(Math.round(cs * 100) === Math.round(t10.net * 100) && t10.byInvoice && Math.round((t10.byInvoice.newLogo + t10.byInvoice.recurringExpansion) * 100) === Math.round(t10.net * 100), 'R6: counted rows add up to the KPI (per deal and per INV) ' + cs);
 
   console.log('── D5. PEAK history pull (S1), owner only, fake PEAK');
   setPeak((p) => {
@@ -93,5 +97,12 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
   ok(s === 200 && typeof j.taxFix === 'number', 'AR list carries the Tax ID fix count ' + j.taxFix);
   const lr = (j.rows || j.invoices || []).find((r) => r.ivNo === 'IV-20261100001');
   ok(lr && lr.dealType === 'Recurring/Expansion' && lr.dealTypeBasis === 'within-2y' && lr.priorIvNo && !lr.taxIdIssue, 'AR row carries the deal type fields, tax ID fine ' + JSON.stringify(lr && [lr.dealType, lr.taxIdIssue, tax0]));
+  const list = j.rows || j.invoices || [];
+  ok(list.every((r) => typeof r.taxIdMissing === 'boolean') && lr.taxIdMissing === false, 'R1: every AR row carries taxIdMissing');
+  const blank = list.filter((r) => !/^\d{13}$/.test(String(r.taxId || '').replace(/\D/g, '')));
+  ok(blank.every((r) => r.taxIdMissing === true), 'R1: AR rows with no tax ID and no flag = 0 (of ' + blank.length + ')');
+  ok(list.filter((r) => r.taxIdIssue === 'blank').every((r) => r.taxIdMissing), 'R1: taxIdIssue blank ⇒ taxIdMissing');
+  [s, j] = await dbp('db_history_coverage');
+  ok(s === 200 && j.coverage && j.coverage.taxIdMissing && j.coverage.taxIdMissing.withoutFlag === 0, 'R1: coverage reports H2 blank tax IDs, none without the flag ' + JSON.stringify(j.coverage && j.coverage.taxIdMissing && [j.coverage.taxIdMissing.rows, j.coverage.taxIdMissing.withoutFlag]));
   done();
 })().catch((e) => { console.error('CRASH', e); ok(false, 'CRASH: ' + e.message); done(); process.exitCode = 1; });

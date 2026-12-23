@@ -217,11 +217,14 @@ test('health: a failed run, and a server that died before it could log anything'
   await run(p, { fail: true });
   let h = await health();
   assert.deepStrictEqual([h.dealType.refreshTimeout, h.dealType.refreshFailed, h.dealType.stale], [0, 1, 1]);
-  assert.match(own(h)[0].detail, /refresh_failed 1 ครั้ง .*IV-20261000102 \(ดีล QO-V1000102\)/);
+  const lines = () => own(h).map((i) => `${i.level} ${i.title}${i.detail ? ': ' + i.detail : ''}`);
+  // A line with a warning always has a count above 0: "refresh_timeout … (0)" stays quiet next to the other two.
+  assert.deepStrictEqual(lines().slice(0, 2), ['warn refresh_failed ที่ยังไม่ถูกคำนวณตามทัน (1)', 'warn INV ที่ประเภทในระบบยังไม่ตรงผลคำนวณ (1): IV-20261000102 (ดีล QO-V1000102)']);
+  assert.ok(lines().includes('ok refresh_timeout ที่ยังไม่ถูกคำนวณตามทัน (0)'), lines().join('\n'));
   seedDb({ SyncLog: [] }); // no line at all: the row out of step still shows
   h = await health();
   assert.deepStrictEqual([h.dealType.refreshTimeout, h.dealType.refreshFailed, h.dealType.stale], [0, 0, 1]);
-  assert.strictEqual(own(h)[0].level, 'warn');
+  assert.deepStrictEqual(own(h).filter((i) => i.level === 'warn').map((i) => i.title), ['INV ที่ประเภทในระบบยังไม่ตรงผลคำนวณ (1)']);
 });
 
 test('health: a stuck run of one customer is not kept open by another customer; INVs before H2 are told apart', async (t) => {

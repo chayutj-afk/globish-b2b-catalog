@@ -597,7 +597,8 @@ test('pull reports the PEAK calls really sent (retries included); a dry run read
       const count = (k) => sent.filter((x) => x === k).length;
       assert.equal(out.peakCalls, sent.length, JSON.stringify(sent));
       assert.deepEqual([count('ClientToken'), count('Invoices/list'), count('CreditNotes/list'), count('Invoices'), count('Contacts')], [1, 2, 1, ...(dryRun ? [0, 0] : [12, 2])]);
-      assert.deepEqual(out.toRead, { documents: 12, contacts: 2 });
+      const { contactCodes, ...toRead } = out.toRead; assert.deepEqual(toRead, { documents: 12, contacts: 2 });
+      assert.equal(contactCodes && new Set(contactCodes).size, dryRun ? 2 : undefined, 'a dry run names the contacts, so several ranges can be added up without counting one twice');
       assert.match(out.quotaNote, new RegExp(`${sent.length} ครั้ง`)); assert.equal(/dry run.*12 ครั้ง.*2 ครั้ง/.test(out.quotaNote), dryRun);
       assert.equal(out.added, 12); assert.equal(out.truncated, false);
       assert.equal((await hub.readTable('PeakHistory')).length, dryRun ? 0 : 12);
@@ -635,8 +636,17 @@ test('maxCalls: a run that could need more stops after the lists and stores noth
     assert.equal(sent.length, 21); assert.deepEqual([await stored(), await last()], [0, 'history_pull_failed']);
   });
   await hub.appendRows('SyncLog', [{ at: '30/11/2026 10:00', source: 'peakhistory', event: 'history_dryrun', reference: 'x', detail: 'INV 1 · CN 0 · +1 ~0 · PEAK 4 calls' }, { at: '30/11/2026 11:00', source: 'peakhistory', event: 'history_pull_failed', reference: 'x', detail: 'y · PEAK 6 calls' }]);
-  const { peakCalls } = await ph.coverage(), month = hub.sheetDateTime().slice(0, 10).split('/');
+  const { peakCalls, pulled } = await ph.coverage(), month = hub.sheetDateTime().slice(0, 10).split('/');
   assert.equal(peakCalls['2026-11'], 10, 'dry runs and failed runs were sent too'); assert.equal(peakCalls[`${month[2]}-${month[1]}`], 21);
+  assert.deepEqual(pulled, [], 'a failed, a cut or a dry run is not a range pulled');
+  await withPeak(live({ Invoices: docs.Invoices.slice(0, 2), CreditNotes: [] }, () => '0105500000011'), () => pull());
+  { const c = await ph.coverage(); assert.deepEqual([c.pulled, c.contactErrorDays], [['2026-08-01..2026-08-31'], []]); }
+  // A contact PEAK did not answer: the range counts as pulled, and the days to pull again are named until it is read.
+  const third = { ...docs.Invoices[2], id: 'late', code: 'IV-LATE', contactCode: 'CLATE', issuedDate: '20260820' };
+  await withPeak(live({ Invoices: [...docs.Invoices.slice(0, 2), third], CreditNotes: [] }, () => { throw new Error('contact down'); }), () => pull());
+  assert.deepEqual((await ph.coverage()).contactErrorDays, ['2026-08-20']);
+  await withPeak(live({ Invoices: [...docs.Invoices.slice(0, 2), third], CreditNotes: [] }, () => '0105500000011'), () => pull());
+  assert.deepEqual((await ph.coverage()).contactErrorDays, []);
 });
 
 test('a list cut at the page cap stores nothing, reads no contact, and never counts as a covered month', async () => {
@@ -795,7 +805,7 @@ test('pull again: a number used twice, a void, a new date and a draft approved s
     // c1 voided, e1 moved to September, f1 and n2 approved.
     d.Invoices[3].status = 'Voided'; d.Invoices[4].issuedDate = '20260901'; d.Invoices[5].status = 'Approve'; d.CreditNotes[1].status = 'Approve'; sent.length = 0;
     const dry = await ph.pull('2026-08-01', '2026-08-31', { dryRun: true });
-    assert.deepEqual(dry.toRead, { documents: 5, contacts: 0 }); assert.deepEqual([dry.added, dry.updated], [0, 5]);
+    assert.deepEqual(dry.toRead, { documents: 5, contacts: 0, contactCodes: [] }); assert.deepEqual([dry.added, dry.updated], [0, 5]);
     const two = await ph.pull('2026-08-01', '2026-08-31');
     h = await byId();
     assert.equal(two.added, 0); assert.equal(h.size, 8);

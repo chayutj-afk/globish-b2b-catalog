@@ -486,8 +486,7 @@ async function update(req, res, user) {
     if (Number(d.isVoid) === 1 || /void/i.test(d.status || '')) throw bad(`INV ${d.code} ถูกยกเลิกใน PEAK แล้ว`, 409);
     if (/draft/i.test(d.status || '')) throw bad(`INV ${d.code} ใน PEAK ยังเป็น Draft อนุมัติใน PEAK ก่อน แล้วกดอีกครั้ง`, 409);
     const dmyOf = (x) => { const m = /^(\d{4})(\d{2})(\d{2})/.exec(String(x || '').replace(/-/g, '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
-    await issueInv(row, { ivNo: String(d.code).toUpperCase(), link: d.documentLink || row.peakDocLink, issueDate: dmyOf(d.issuedDate) || row.wantedIssueDate, note: `อนุมัติ INV ใน PEAK แล้ว — ${who}`, peakIvId: d.id }, { checked: true });
-    await hub.log('catalog', 'iv_check', id, `${user.email} · ${d.code}`);
+    await issueInv(row, { ivNo: String(d.code).toUpperCase(), link: d.documentLink || row.peakDocLink, issueDate: dmyOf(d.issuedDate) || row.wantedIssueDate, note: `อนุมัติ INV ใน PEAK แล้ว — ${who}`, peakIvId: d.id }, { checked: true, saved: () => hub.log('catalog', 'iv_check', id, `${user.email} · ${d.code}`) });
     return res.status(200).json({ ok: true, status: 'iv_issued', peakIvNo: d.code });
   }
 
@@ -543,7 +542,8 @@ async function update(req, res, user) {
       // Issue date as it is on the INV in PEAK (defaults to the date sales asked for).
       const issueDate = (fromPeak && fromPeak.issueDate) || dmy(text(b.issueDate, 10)) || row.wantedIssueDate;
       if (!ar.parseDate(issueDate)) throw bad('ใส่วันที่ออก INV ตามเอกสารใน PEAK');
-      await issueInv(row, { ivNo, link, issueDate, note, ...(fromPeak ? { peakIvId: fromPeak.id } : {}) }, { checked: true });
+      await issueInv(row, { ivNo, link, issueDate, note, ...(fromPeak ? { peakIvId: fromPeak.id } : {}) }, { checked: true, saved: () => hub.log('catalog', 'iv_issued', id, `${user.email}${note ? ' · ' + note : ''}`) });
+      return res.status(200).json({ ok: true });
     }
     await hub.log('catalog', `iv_${b.action}`, id, `${user.email}${note ? ' · ' + note : ''}`);
     return res.status(200).json({ ok: true });
@@ -555,6 +555,8 @@ async function update(req, res, user) {
 // INV request → iv_issued, and the INV straight into AR (Invoices) so nobody re-types it for debt
 // follow-up. Used by accounting's "อนุมัติ" and by the PEAK webhook (INV approved in PEAK).
 //   opts.checked: the row came from the page (status/updatedAt guard); the webhook writes directly.
+//   opts.saved: called once the INV is saved, before Sales are told (the caller's SyncLog line).
+//   opts.due: the caller refreshes the deal types itself, given (event, [INV id]).
 // Live PEAK only: put the file on the PEAK document too, so accounting sees it there (POST insertfile).
 // Never blocks the action: a failure goes to SyncLog + chat for accounting to attach by hand.
 async function attachToPeak(kind, transactionId, file, label) { // kind: quotation | invoice | receipt
@@ -601,10 +603,12 @@ async function issueInv(row, { ivNo, link, issueDate, note, peakIvId }, opts = {
     if (peakIvId) a.peakIvId = peakIvId;
     await hub.appendRows('Invoices', [a]);
   }
+  if (opts.saved) await opts.saved();
   if (row.status !== 'iv_issued') await notify.chat(`✅ INV ${ivNo} ออกแล้ว · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'inv', q: ivNo })}`).catch(() => {});
-  // B2B deal type from PEAK history (lib/dealtype.js): last, after the INV is saved and announced, and never failing it.
-  // Cut off by the time limit, only the deal type is missing (the next refresh or the recompute fills it).
-  await require('../lib/dealtype').after('approve', [peakIvId || ivNo]);
+  // B2B deal type from PEAK history (lib/dealtype.js): last, after the INV is saved, logged and announced, and never
+  // failing it. Out of time, only the deal type is missing: the next run fills it (or the recompute, see missed()).
+  if (opts.due) opts.due('approve', [peakIvId || ivNo]);
+  else await require('../lib/dealtype').after('approve', [peakIvId || ivNo]);
 }
 
 // ---------------------------------------------------------------- AR (debt follow-up)
@@ -802,7 +806,8 @@ async function salesFix(req, res, user) {
   const b = req.body || {}, kind = text(b.kind, 20), note = text(b.note, 300), at = hub.sheetDateTime(), who = user.name || user.email;
   const upNo = (v) => String(v || '').trim().toUpperCase();
   const live = () => { if (peak.mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503); };
-  const done = async (ref, detail, extra = {}) => { await hub.log('catalog', 'sales_fix', ref, `${user.email} · ${kind} · ${detail}`); res.status(200).json({ ok: true, kind, ...extra }); };
+  // dealTypeDue: why the deal types are to be refreshed, after the log and before the answer.
+  const done = async (ref, detail, extra = {}, dealTypeDue = '') => { await hub.log('catalog', 'sales_fix', ref, `${user.email} · ${kind} · ${detail}`); if (dealTypeDue) await require('../lib/dealtype').after(dealTypeDue); res.status(200).json({ ok: true, kind, ...extra }); };
 
   if (kind === 'qt_review') {
     const qtNo = upNo(b.qtNo), as = b.as === 'open' || b.as === 'lost' ? b.as : '';
@@ -904,9 +909,9 @@ async function salesFix(req, res, user) {
       docStatus: 'Active', commitDate: p.dueDate || p.issueDate, source: 'peak-report', peakIvId: iv.id, peakDocLink: iv.documentLink || '',
       note: `นำเข้าจากรายงาน PEAK ที่หน้าตรวจข้อมูล (${at}) — ${who}${note ? ' · ' + note : ''}` }]);
     // Payment, withholding tax, seller and customer group as PEAK has them.
-    let changes = [];
-    try { changes = (await refreshFromPeak(ivNo)).changes || []; } catch (e) { changes = ['อ่านรายละเอียดจาก PEAK ไม่ได้ กด "อัปเดตจาก PEAK" ที่หน้าติดตามหนี้อีกครั้ง']; }
-    return done(ivNo, `added to the AR book · ${changes.join(', ') || 'no change'}`, { changes });
+    let changes = [], dealTypeDue = '';
+    try { const out = await refreshFromPeak(ivNo, { dealType: false }); changes = out.changes || []; dealTypeDue = out.dealTypeDue; } catch (e) { changes = ['อ่านรายละเอียดจาก PEAK ไม่ได้ กด "อัปเดตจาก PEAK" ที่หน้าติดตามหนี้อีกครั้ง']; }
+    return done(ivNo, `added to the AR book · ${changes.join(', ') || 'no change'}`, { changes }, dealTypeDue);
   }
   if (kind === 'void_peak') {
     if (!note) throw bad('ใส่เหตุผลที่ void');
@@ -1094,8 +1099,9 @@ async function arRefresh(req, res, user) {
   if (!isOp(user) && !can(user, 'approve')) throw bad('ไม่มีสิทธิ์', 403);
   if (require('../lib/peak').mode() === 'off') throw bad('ยังไม่ได้เปิดการเชื่อมต่อ PEAK API', 503);
   const ivNo = text((req.body || {}).ivNo, 40);
-  const out = await refreshFromPeak(ivNo);
+  const { dealTypeDue, ...out } = await refreshFromPeak(ivNo, { dealType: false });
   await hub.log('catalog', 'ar_refresh', ivNo, `${user.email} · ${out.changes.join(', ') || 'no change'}`);
+  if (dealTypeDue) await require('../lib/dealtype').after(dealTypeDue);
   res.status(200).json({ ok: true, ...out });
 }
 
@@ -1938,8 +1944,8 @@ async function updateEdit(req, res, user) {
     }
   }
   await hub.writeChecked('EditRequests', 'editId', row, { status: b.action === 'edit_done' ? 'done' : 'rejected', accountNote: note, newDocNo: newNo, doneBy: who, updatedAt: at });
-  await Promise.all([hub.log('catalog', b.action, row.editId, `${user.email} · ${row.docNo}`),
-    notify.chat(b.action === 'edit_done' ? `✅ แก้ ${row.docType} ${row.docNo}${newNo ? ' → ' + newNo : ''} แล้ว · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}` : `↩️ ไม่แก้ ${row.docType} ${row.docNo} · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}\nเหตุผล: ${notify.why(note)}`)]);
+  await hub.log('catalog', b.action, row.editId, `${user.email} · ${row.docNo}`);
+  await notify.chat(b.action === 'edit_done' ? `✅ แก้ ${row.docType} ${row.docNo}${newNo ? ' → ' + newNo : ''} แล้ว · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}` : `↩️ ไม่แก้ ${row.docType} ${row.docNo} · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}\nเหตุผล: ${notify.why(note)}`);
   if (dealTypeDue) await require('../lib/dealtype').after(dealTypeDue);
   res.status(200).json({ ok: true });
 }
@@ -1976,14 +1982,14 @@ async function editReplaced(res, user, row, by, note, at, who) {
   if (r) await hub.updateRow('InvoiceRequests', r._row, { status: 'iv_void', accountNote: mark, updatedAt: at });
   if (!by) {
     await hub.writeChecked('EditRequests', 'editId', row, { status: 'done', accountNote: [`ยกเลิก ${row.docNo} แล้ว ขอ INV ใหม่จาก QT เดิมได้เลย`, note].filter(Boolean).join(' · ').slice(0, 500), doneBy: who, updatedAt: at });
-    await Promise.all([hub.log('catalog', 'edit_done', row.editId, `${user.email} · ${row.docNo} ยกเลิก ให้เซลขอ INV ใหม่`),
-      notify.chat(`↩️ ยกเลิก INV ${row.docNo} แล้ว ยอดคืนเข้า QT · ขอ INV ใหม่ได้เลย · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}${note ? `\nหมายเหตุ: ${notify.why(note)}` : ''}`)]);
+    await hub.log('catalog', 'edit_done', row.editId, `${user.email} · ${row.docNo} ยกเลิก ให้เซลขอ INV ใหม่`);
+    await notify.chat(`↩️ ยกเลิก INV ${row.docNo} แล้ว ยอดคืนเข้า QT · ขอ INV ใหม่ได้เลย · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}${note ? `\nหมายเหตุ: ${notify.why(note)}` : ''}`);
     await dealTypes();
     return res.status(200).json({ ok: true, reissue: true });
   }
   await hub.writeChecked('EditRequests', 'editId', row, { status: 'done', accountNote: note || `ยกเลิก ${row.docNo} ใช้ ${by} แทน`, newDocNo: by, doneBy: who, updatedAt: at });
-  await Promise.all([hub.log('catalog', 'edit_done', row.editId, `${user.email} · ${row.docNo} ยกเลิก ใช้ ${by} แทน`),
-    notify.chat(`✅ ยกเลิก INV ${row.docNo} แล้ว ใช้ ${by} แทน · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}${note ? `\nหมายเหตุ: ${notify.why(note)}` : ''}`)]);
+  await hub.log('catalog', 'edit_done', row.editId, `${user.email} · ${row.docNo} ยกเลิก ใช้ ${by} แทน`);
+  await notify.chat(`✅ ยกเลิก INV ${row.docNo} แล้ว ใช้ ${by} แทน · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'edit', q: row.docNo })}${note ? `\nหมายเหตุ: ${notify.why(note)}` : ''}`);
   await dealTypes();
   res.status(200).json({ ok: true, replacedBy: by });
 }

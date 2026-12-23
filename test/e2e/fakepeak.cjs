@@ -2,6 +2,7 @@
 // (FAKE_PEAK_FILE) so a test can play "accounting in PEAK" by editing it.
 const fs = require('fs');
 const FILE = process.env.FAKE_PEAK_FILE;
+const trace = (line) => fs.appendFileSync(FILE.replace(/[^/]*$/, 'trace.log'), line + '\n'); // what a request did, in order (stepfault.cjs)
 const real = global.fetch;
 const load = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
 const save = (s) => fs.writeFileSync(FILE, JSON.stringify(s, null, 1));
@@ -36,7 +37,7 @@ function pick(list, q) {
 global.fetch = async (url, opts = {}) => {
   const u = new URL(String(url));
   // Google Chat webhooks: keep what would have been posted, per room (space name in the URL).
-  if (u.hostname === 'chat.googleapis.com') { const s = load(); (s.chat = s.chat || []).push({ room: u.pathname.split('/')[3], text: JSON.parse(opts.body).text }); save(s); return json({}); }
+  if (u.hostname === 'chat.googleapis.com') { const s = load(); (s.chat = s.chat || []).push({ room: u.pathname.split('/')[3], text: JSON.parse(opts.body).text }); save(s); trace('chat'); return json({}); }
   if (u.hostname !== 'api.peakaccount.com') return real(url, opts);
   const s = load(); s.calls = s.calls || [];
   const path = u.pathname.replace('/api/v1', ''); const q = Object.fromEntries(u.searchParams);
@@ -108,3 +109,4 @@ global.fetch = async (url, opts = {}) => {
   save(s);
   return json(out);
 };
+require('./stepfault.cjs')(() => load().step || {}, trace);

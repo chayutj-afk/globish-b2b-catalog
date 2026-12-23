@@ -293,3 +293,14 @@ test('updateRow on a row that no longer exists writes nothing and leaves a note'
   assert.deepStrictEqual((await pg.readTable('Users')).map((u) => u._row), [2]);
   assert.strictEqual((await pg.readTable('SyncLog')).filter((l) => l.event === 'row_missing').length, 1);
 });
+
+test('pg: readTable where gives only the matching rows, with their own row numbers', async () => {
+  const hub = fresh('pg');
+  await script(hub);
+  await hub.log('dealtype', 'refresh_timeout', "IV-1,o'k", 'x');
+  const all = await hub.readTable('SyncLog'), some = await hub.readTable('SyncLog', { where: { source: 'dealtype' } });
+  assert.ok(all.length > 1);
+  assert.deepStrictEqual(some, all.filter((r) => r.source === 'dealtype'));
+  assert.deepStrictEqual((await hub.readTable('SyncLog', { where: { source: 'dealtype', event: "x' OR 1=1 --" } })), []);
+  assert.strictEqual((await hub.readTable('SyncLog', { where: { source: 'dealtype', reference: "IV-1,o'k" } })).length, 1);
+});

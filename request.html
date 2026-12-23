@@ -335,7 +335,7 @@ details.more{margin-top:8px}details.more>summary{cursor:pointer;font-size:12.5px
   </div>
   <p class="hint" hidden id="pend-hint-post">ตรวจผู้รับและที่อยู่ก่อนบันทึกส่งใบเสร็จ ใส่เลขพัสดุถ้ามี</p><div id="pend-post" hidden></div>
   <p class="hint" hidden id="pend-hint-hold">ยืนยันผู้รับและที่อยู่ให้ครบก่อนส่ง INV หรือใบเสร็จ</p><div id="pend-hold" hidden><div id="hold-iv"></div><div id="hold-rt"></div><div class="empty" id="hold-empty">ไม่มีเอกสารรอที่อยู่</div></div>
-  <p class="hint" id="pend-hint-qt">ตรวจคำขอแล้วกด <b>อนุมัติ</b> ระบบจะสร้าง QT Draft ใน PEAK ให้ทันที ถ้าไม่ถูกต้องให้ <b>ตีกลับ</b> พร้อมเหตุผล Sales จะเห็นเหตุผลในหน้าคำขอของตัวเอง</p>
+  <p class="hint" id="pend-hint-qt">ตรวจคำขอแล้วกด <b>อนุมัติ</b> คำขอจะรอสร้าง QT Draft ใน PEAK ถ้าไม่ถูกต้องให้ <b>ตีกลับ</b> พร้อมเหตุผล Sales จะเห็นเหตุผลในหน้าคำขอของตัวเอง</p>
   <p class="hint" id="pend-hint-inv" hidden>ออก INV จาก QT ใน PEAK ก่อน แล้วใส่ <b>เลข INV</b> และ <b>ลิงก์เอกสาร INV ใน PEAK</b> แล้วกดอนุมัติ Sales จะเปิดเอกสารจากเลข INV ได้ทันที</p>
   <div id="pend-qt"><div class="empty">กำลังโหลด...</div></div>
   <p class="hint" id="pend-hint-orig" hidden>INV ที่ลูกค้าขอเอกสารตัวจริง ส่งแล้วใส่ <b>เลขพัสดุ</b> (ถ้ามี) แล้วกด <b>ส่งตัวจริงแล้ว</b> Sales จะเห็นเลขพัสดุในหน้าคำขอของตัวเอง</p>
@@ -609,8 +609,8 @@ const isoD = (s) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(s |
 const whtShort = (r) => (r === undefined || r === '' ? 'ไม่ได้ระบุ' : String(r) === '0' ? 'ไม่หัก' : `${r}%`);
 const whtText = (r) => (r === undefined || r === '' ? '—' : String(r) === '0' ? 'ไม่หัก ณ ที่จ่าย' : `หัก ณ ที่จ่าย ${r}%`);
 // ─── modal + loading ──────────────────────────────────────
-// ask({ title, html, ok, kind: 'warn'|'danger', cancel }) → Promise<boolean>
-function ask({ title, html = '', ok = 'ยืนยัน', cancel = 'ยกเลิก', kind = '' }) {
+// ask({ title, html, ok, kind: 'warn'|'danger', cancel, check }) → Promise<boolean>. check() false keeps the box open.
+function ask({ title, html = '', ok = 'ยืนยัน', cancel = 'ยกเลิก', kind = '', check = null }) {
   return new Promise((resolve) => {
     $('m-title').textContent = title; $('m-body').innerHTML = html;
     $('modal').className = 'modal ' + kind;
@@ -620,7 +620,7 @@ function ask({ title, html = '', ok = 'ยืนยัน', cancel = 'ยกเ�
     $('ov-modal').hidden = false; setTimeout(() => okB.focus(), 30);
     const done = (v) => { $('ov-modal').hidden = true; okB.onclick = noB.onclick = null; document.removeEventListener('keydown', key); resolve(v); };
     const key = (e) => { if (e.key === 'Escape') done(false); };
-    okB.onclick = () => done(true); noB.onclick = () => done(false);
+    okB.onclick = () => { if (!check || check()) done(true); }; noB.onclick = () => done(false);
     document.addEventListener('keydown', key);
   });
 }
@@ -724,7 +724,8 @@ const clsName = (code, item) => { const g = (CLS || []).find((x) => x.code === c
 // The form only shows the preview; the value that counts is set when the first INV of the deal is approved in PEAK.
 const DEAL_SEGS = ['B2B', 'B2S']; // customer types the rule covers; the server answer (applies) wins when it has one
 const dealLabel = (v) => v === 'Retention' || v === 'Recurring/Expansion' ? 'Recurring/Expansion' : v === 'New Logo' ? 'New Logo' : '';
-const DEAL_WHY = { 'new-taxid': () => 'ไม่พบ INV ของเลขภาษีนี้ใน PEAK', 'within-2y': (d) => `เคยซื้อ ${d.priorIvNo || 'INV'}${d.priorIssueDate ? ' เมื่อ ' + d.priorIssueDate : ''} (ภายใน 2 ปี)`, 'lapsed-2y': (d) => `ซื้อล่าสุด ${d.priorIvNo || 'INV'}${d.priorIssueDate ? ' เมื่อ ' + d.priorIssueDate : ''} เกิน 2 ปีแล้ว` };
+// The history covers the months already pulled from PEAK, so "none found" is not "never bought".
+const DEAL_WHY = { 'new-taxid': () => 'ไม่พบ INV ของเลขภาษีนี้ในประวัติที่ระบบมี', 'within-2y': (d) => `เคยซื้อ ${d.priorIvNo || 'INV'}${d.priorIssueDate ? ' เมื่อ ' + d.priorIssueDate : ''} (ภายใน 2 ปี)`, 'lapsed-2y': (d) => `ซื้อล่าสุด ${d.priorIvNo || 'INV'}${d.priorIssueDate ? ' เมื่อ ' + d.priorIssueDate : ''} เกิน 2 ปีแล้ว` };
 let dealSeq = 0, dealKey = '';
 async function dealPreview() {
   const seg = $('q-segment').value, tax = $('q-tax').value.trim(), wrap = $('q-deal-wrap'), view = $('q-deal-view');
@@ -744,8 +745,7 @@ async function dealPreview() {
   if (!lab) { view.className = 'dealv'; view.textContent = 'ระบบจะคำนวณให้ตอนบัญชีอนุมัติ INV แรกของดีลใน PEAK'; return; }
   $('q-deal').value = lab;
   view.className = 'dealv on';
-  view.innerHTML = `<b>${esc(lab)}</b><span class="why">${esc((DEAL_WHY[d.basis] || (() => ''))(d))}</span>`;
-  view.title = 'ค่าเบื้องต้น ค่าที่ใช้จริงคำนวณจาก PEAK ตอนอนุมัติ INV แรกของดีล';
+  view.innerHTML = `<b>${esc(lab)}</b><span class="why">${esc((DEAL_WHY[d.basis] || (() => ''))(d))}</span><span class="why">ค่าเบื้องต้น ระบบคำนวณอีกครั้งตอนอนุมัติ INV แรกของดีล</span>`;
 }
 function changeSegment() {
   prefillClasses();
@@ -1010,16 +1010,20 @@ function taxHint(p) {
 // Customer = 13-digit tax ID + branch. After 13 digits, list the branches PEAK has for that tax ID
 // (live from PEAK); picking one fills the PEAK code and name. Not in PEAK → type the branch + new-customer details.
 let lookupSeq = 0, TAX_HITS = [];
+// What the PEAK lookup filled in belongs to that tax ID: it goes when the tax ID changes. What Sales typed stays.
+const AUTO = {};
+const autoFill = (id, tax, value) => { $(id).value = value; AUTO[id] = { tax, value }; };
+const autoDrop = (id, tax) => { const a = AUTO[id]; if (!a || a.tax === tax) return; if ($(id).value === a.value) $(id).value = ''; delete AUTO[id]; };
 async function onTaxInput(p) {
   if (p === 'q') dealPreview();
-  const tax = $(p + '-tax').value;
+  const tax = $(p + '-tax').value, seq = ++lookupSeq;
+  autoDrop(p + '-company', tax); $(p + '-client').value = '';
   const pick = $(p + '-branch-pick'), typed = $(p + '-branch');
   if (tax.length !== 13) {
     showNewC(p, false);
     TAX_HITS = []; pick.innerHTML = '<option value="">กรอกเลขภาษีก่อน</option>'; pick.disabled = true; pick.hidden = false;
     typed.hidden = true; $(p + '-client').value = ''; $(p + '-branch-hint').textContent = ''; return;
   }
-  const seq = ++lookupSeq;
   pick.innerHTML = '<option value="">กำลังค้นใน PEAK…</option>';
   let hits = [], lookupErr = '';
   try { const r = await fetch(`/api/contacts?taxId=${tax}`, { cache: 'no-store' }); const d = await r.json(); if (r.ok) hits = [...(d.matches || []), ...(d.otherBranches || [])]; else lookupErr = d.error || 'ค้นหาลูกค้าใน PEAK ไม่ได้'; } catch { lookupErr = 'ค้นหาลูกค้าใน PEAK ไม่ได้ ลองใหม่อีกครั้ง'; }
@@ -1056,7 +1060,7 @@ function onBranchPick(p) {
   const xs = TAX_HITS.filter((h) => h.branch === pick.value);
   if (xs.length === 1) {
     $(p + '-client').value = xs[0].code;
-    const co = $(p + '-company'); if (co) co.value = xs[0].name;
+    if ($(p + '-company')) autoFill(p + '-company', $(p + '-tax').value, xs[0].name);
     hint.textContent = '✓ พบใน PEAK'; hint.className = 'sub ok';
   } else {
     $(p + '-client').value = '';
@@ -1275,7 +1279,7 @@ function onRtQT() {
   if (!q) return;
   if (q.segment && [...$('r-seg').options].some((o) => o.value === q.segment)) { $('r-seg').value = q.segment; onRtSeg(); }
   $('r-kind').value = 'company'; onRtKind();
-  $('r-tax').value = q.taxId || ''; $('r-branch').value = q.branch || '00000'; $('r-name').value = q.company || '';
+  $('r-tax').value = q.taxId || ''; $('r-branch').value = q.branch || '00000'; $('r-name').value = q.company || ''; delete AUTO['r-name']; delete AUTO['r-branch'];
   if (q.whtRate !== undefined && q.whtRate !== '' && [...$('r-wht').options].some((o) => o.value === String(q.whtRate))) $('r-wht').value = String(q.whtRate);
   $('r-price').value = qtLeft(q) > 0 ? qtLeft(q) : '';
   if (q.customerEmail && !$('r-email').value) $('r-email').value = q.customerEmail;
@@ -1667,7 +1671,7 @@ async function rebuildQT(id) {
   const set = (k, v) => { if ($(k)) $(k).value = v ?? ''; };
   set('q-segment', { MaoMao: 'B2C', B2E: 'B2C', Others: 'B2C' }[q.segment] || q.segment); setOpp('q', q.opportunityId);
   loadClasses().then(() => { let p = {}; try { p = JSON.parse(q.classPicks || '{}'); } catch {} prefillClasses(true); Object.entries(p).forEach(([g, v]) => { const el = $('cls-' + g); if (el) { el.value = v; el.dataset.touched = '1'; } }); });
-  set('q-tax', q.taxId); set('q-branch', q.branch); set('q-client', q.clientCode); set('q-company', q.company);
+  set('q-tax', q.taxId); set('q-branch', q.branch); set('q-client', q.clientCode); set('q-company', q.company); delete AUTO['q-company'];
   set('q-lang', q.docLang || 'TH'); set('q-term', q.creditTermDays); set('q-wht', q.whtRate); set('q-po', q.poRequired === 'Yes' ? 'yes' : 'no');
   set('q-note', String(q.note || '').replace(/^\[ตรวจเลขภาษี[^\]]*\]\s*/, '')); set('q-email', q.customerEmail);
   set('q-date', new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10));
@@ -1710,11 +1714,11 @@ function onRtKind() { const per = $('r-kind').value === 'person'; $('r-branch-wr
 function onRtCh() { const c = $('r-ch').value; $('r-email-wrap').hidden = !/email/.test(c); $('r-dlv-wrap').hidden = !/post/.test(c); }
 let rtSeq = 0;
 async function rtTax() {
-  const t = $('r-tax').value; taxHintEl($('r-tax-hint'), t);
+  const t = $('r-tax').value, seq = ++rtSeq; taxHintEl($('r-tax-hint'), t);
+  autoDrop('r-name', t); autoDrop('r-branch', t);
   if (t.length !== 13 || $('r-kind').value === 'person') return;
-  const seq = ++rtSeq;
   try { const r = await fetch(`/api/contacts?taxId=${t}`, { cache: 'no-store' }); const d = await r.json(); if (seq !== rtSeq || !r.ok) return;
-    const m = d.matches || []; if (m.length && !$('r-name').value) { $('r-name').value = m[0].name || ''; if (!$('r-branch').value) $('r-branch').value = m[0].branch || '00000'; }
+    const m = d.matches || []; if (m.length && !$('r-name').value) { autoFill('r-name', t, m[0].name || ''); if (!$('r-branch').value) autoFill('r-branch', t, m[0].branch || '00000'); }
     $('r-tax-hint').textContent = m.length ? `พบใน PEAK: ${m.map((x) => x.code + ' สาขา ' + x.branch).join(', ')}` : 'ยังไม่มีลูกค้านี้ใน PEAK ฝ่ายบัญชีจะสร้างให้'; } catch {}
 }
 function taxHintEl(el, t) { el.textContent = t.length === 13 && !validTax(t) ? '⚠️ หลักสุดท้ายไม่ตรง ตรวจเลขอีกครั้ง' : ''; }
@@ -1751,14 +1755,18 @@ async function submitRT() {
 // An edit request still waiting for accounting on this document (one at a time).
 function pendEdit(type, no) { return EDITS.find((e) => e.docType === type && String(e.docNo).toUpperCase() === String(no).toUpperCase() && e.status === 'new'); }
 function editNote(e) { return `<div class="pc-note warn" style="margin-top:8px">✏️ ขอแก้ไขแล้ว รอฝ่ายบัญชีแก้ใน PEAK: ${esc(e.detail)}<br><span class="small">${esc(e.editId)} · ${esc(e.createdAt)} ${e.docType === 'QT' ? ' · ระหว่างนี้ยังขอ INV จาก QT นี้ไม่ได้' : ''}</span></div>`; }
-async function askEdit(docType, docNo, refId) {
+async function askEdit(docType, docNo, refId, typed = '') {
   if (pendEdit(docType, docNo)) { alertMsg(`${docNo} มีคำขอแก้ไขที่รอฝ่ายบัญชีอยู่แล้ว`); return; }
   const company = (REQS.find((q) => q.requestId === refId) || IVS.find((v) => v.ivRequestId === refId) || {}).company || '';
-  if (!(await ask({ title: `ขอแก้ไข ${docType} ${docNo}`, ok: 'ส่งคำขอแก้ไข', html: `<p>${esc(company)}</p><div class="fg"><label>ต้องการแก้อะไร *</label><textarea id="ed-detail" rows="4" maxlength="1500" style="width:100%" placeholder="เช่น เปลี่ยนจำนวนผู้เรียนจาก 12 เป็น 10 / แก้ชื่อบริษัทเป็น ... / เปลี่ยนที่อยู่"></textarea></div>` }))) return;
-  const detail = (document.getElementById('ed-detail') || {}).value || '';
-  if (detail.trim().length < 5) { alertMsg('อธิบายสิ่งที่ต้องการแก้ก่อนส่ง'); return; }
-  try { await withLoading('กำลังส่งคำขอแก้ไข…', () => api('/api/invoice-requests', { method: 'POST', body: JSON.stringify({ action: 'edit', docType, docNo, refId, company, detail }) })); await loadAll(); alertMsg(`ส่งคำขอแก้ไข ${docNo} แล้ว ดูสถานะได้ที่แท็บ "ขอแก้ไข"`, true); }
-  catch (e) { alertMsg(e.message); }
+  if (!(await ask({ title: `ขอแก้ไข ${docType} ${docNo}`, ok: 'ส่งคำขอแก้ไข', html: `<p>${esc(company)}</p><div class="fg"><label>ต้องการแก้อะไร *</label><textarea id="ed-detail" rows="4" maxlength="1500" style="width:100%" placeholder="เช่น เปลี่ยนจำนวนผู้เรียนจาก 12 เป็น 10 / แก้ชื่อบริษัทเป็น ... / เปลี่ยนที่อยู่">${esc(typed)}</textarea></div>`,
+    check: () => { fieldError.clear?.(); if ($('ed-detail').value.trim().length >= 5) return true; fieldError('ed-detail', 'อธิบายสิ่งที่ต้องการแก้ก่อนส่ง (อย่างน้อย 5 ตัวอักษร)'); return false; } }))) return;
+  const detail = $('ed-detail').value;
+  try { await withLoading('กำลังส่งคำขอแก้ไข…', () => api('/api/invoice-requests', { method: 'POST', body: JSON.stringify({ action: 'edit', docType, docNo, refId, company, detail }) })); }
+  catch (e) { // keep what was typed
+    if (await ask({ title: 'ทำรายการไม่สำเร็จ', html: `<p>${esc(e.message)}</p><p class="small">ข้อความที่พิมพ์ยังอยู่</p>`, ok: 'กลับไปที่ข้อความ', cancel: 'ปิด' })) return askEdit(docType, docNo, refId, detail);
+    return;
+  }
+  await loadAll(); alertMsg(`ส่งคำขอแก้ไข ${docNo} แล้ว ดูสถานะได้ที่แท็บ "ขอแก้ไข"`, true);
 }
 function alertMsg(t, ok) { ask({ title: ok ? 'เรียบร้อย' : 'ทำรายการไม่สำเร็จ', html: `<p>${esc(t)}</p>`, ok: 'ตกลง', cancel: null }); }
 function renderMineMore() {

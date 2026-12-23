@@ -601,9 +601,10 @@ async function issueInv(row, { ivNo, link, issueDate, note, peakIvId }, opts = {
     if (peakIvId) a.peakIvId = peakIvId;
     await hub.appendRows('Invoices', [a]);
   }
-  // B2B deal type from PEAK history (lib/dealtype.js): computed now, never failing the INV.
-  await require('../lib/dealtype').after('approve', [peakIvId || ivNo]);
   if (row.status !== 'iv_issued') await notify.chat(`✅ INV ${ivNo} ออกแล้ว · ${notify.co(row.company)} · ${await notify.at(row.requestedBy, row.salesName)} · ${notify.link('mine', undefined, { t: 'inv', q: ivNo })}`).catch(() => {});
+  // B2B deal type from PEAK history (lib/dealtype.js): last, after the INV is saved and announced, and never failing it.
+  // Cut off by the time limit, only the deal type is missing (the next refresh or the recompute fills it).
+  await require('../lib/dealtype').after('approve', [peakIvId || ivNo]);
 }
 
 // ---------------------------------------------------------------- AR (debt follow-up)
@@ -846,8 +847,10 @@ async function salesFix(req, res, user) {
     await hub.updateRow('Invoices', a._row, { docStatus: 'Cancelled', note: [a.note, `ยกเลิกจากหน้าตรวจข้อมูล: ไม่ใช่ใบที่อนุมัติใน PEAK แล้ว (${at}) — ${who}${note ? ' · ' + note : ''}`].filter(Boolean).join(' · ').slice(0, 500) });
     const r = a.ivRequestId ? (await hub.readTable('InvoiceRequests')).find((x) => x.ivRequestId === a.ivRequestId) : null;
     if (r && !['rejected', 'iv_void'].includes(r.status)) await hub.updateRow('InvoiceRequests', r._row, { status: 'iv_void', accountNote: `INV ถูก void ใน PEAK (ตรวจจากหน้าตรวจข้อมูล) — ${who}`, updatedAt: at });
+    await hub.log('catalog', 'sales_fix', ivNo, `${user.email} · ${kind} · AR book → Cancelled`);
+    // The deal type last: everything above, the log too, is saved by now.
     await require('../lib/dealtype').after('void');
-    return done(ivNo, 'AR book → Cancelled');
+    return res.status(200).json({ ok: true, kind });
   }
   if (!p) throw bad(`ไม่พบ ${ivNo} ในรายงานใบแจ้งหนี้ที่อัปโหลด`, 404);
 
@@ -1069,13 +1072,15 @@ async function refreshFromPeak(ivNo) {
       iv = live;
     } else if (!ps.isVoid(iv)) pre.push('INV นี้ใน PEAK ไม่ได้อยู่ในสถานะอนุมัติ (ถูกยกเลิกหรือดึงกลับเป็นร่าง) และไม่พบใบที่ออกใหม่เลขเดิม ตรวจใน PEAK');
   }
-  const a = await ps.syncInvoice(iv, { classes: true });
+  const a = await ps.syncInvoice(iv, { classes: true, dealType: false });
   const changes = [...pre, ...((a && a.changes) || [])];
   if (a && a.classError) changes.push('อ่านกลุ่มจัดประเภทจาก PEAK ไม่ได้ (ลองใหม่ภายหลัง)');
   if (row.rtNo) {
     const rt = await peak.findReceiptByCode(row.rtNo).catch(() => null);
     if (rt) changes.push(...(((await ps.syncReceipt(rt, { classes: true })) || {}).changes || []));
   }
+  // The deal type last, after the receipt is brought in line too.
+  if (a && a.dealTypeDue) await require('../lib/dealtype').after(a.dealTypeDue);
   return { changes, status: iv.status || '' };
 }
 

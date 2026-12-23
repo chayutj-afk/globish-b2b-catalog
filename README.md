@@ -72,8 +72,11 @@ Vercel แผน Hobby ให้ deploy ได้ไม่เกิน 12 server
 - `GCHAT_WEBHOOK_URL` (ไม่บังคับ) incoming webhook ของ Space ฝ่ายบัญชีใน Google Chat
 - ประเภทดีล B2B (REQ v3): `DEALTYPE_SEGMENTS` (ค่าเริ่ม `B2B`) กลุ่มที่คำนวณ, `DEALTYPE_LOCK_BEFORE` (YYYY-MM, ค่าเริ่มปิด) ไม่คำนวณใหม่อัตโนมัติสำหรับ INV ก่อนเดือนนั้น, `REVENUE_EXPORT_KEY` (≥ 24 ตัวอักษร) คีย์ของ HR Desk สำหรับ `GET /api/invoice-requests?view=revenue&month=YYYY-MM` (header `x-export-key`, อ่านอย่างเดียว)
   - ดึงประวัติ PEAK: `PATCH /api/users { action: 'db_peak_history', from, to, dryRun }` (เฉพาะ `OWNER_EMAILS`, ครั้งละ ≤ 31 วัน, ตั้งแต่ 2024-07-01, อ่าน PEAK อย่างเดียว แต่ใช้โควตา API: 1 ครั้งต่อ 10 เอกสาร + 1 ครั้งต่อผู้ติดต่อที่ไม่มีเลขภาษี) ตรวจด้วย `db_history_coverage`
+    - **`dryRun: true` ใช้โควตา PEAK เท่ากับดึงจริง** และไม่เก็บผู้ติดต่อที่อ่านไว้ การดึงจริงหลัง dry run จึงใช้โควตาอีกรอบ จำนวนครั้งที่ใช้จริงอยู่ใน `peakCalls` และ SyncLog (รวมรอบที่ลองซ้ำและรอบที่ล้มเหลว)
+    - อ่านได้ไม่เกิน 30 หน้า (300 ใบ) ต่อชนิดเอกสารต่อครั้ง ถ้าถึงเพดานจะได้ `truncated: true` และไม่บันทึกอะไร ให้แบ่งช่วงวันที่สั้นลง ถ้า PEAK ส่งเอกสารนอกช่วงวันที่มา จะหยุดด้วย error ทันที
   - คำนวณใหม่ H2: `db_dealtype_recompute { from, to, dryRun }` (เฉพาะ `OWNER_EMAILS`, dry run เป็นค่าเริ่ม, ค่าเดิมเก็บใน `dealTypeManual`)
-  - ก่อนใช้กับชีตจริง ต้องเพิ่มหัวคอลัมน์ Invoices BC–BJ และแท็บ `PeakHistory` ตาม `lib/headers.js`
+  - `PeakHistory` เก็บในฐานข้อมูลเท่านั้น ไม่มีสำเนาใน Google Sheet และไม่ต้องสร้างแท็บ (`DB_ONLY` ใน `lib/hub.js`) เลขบัตรประชาชน (เลข 13 หลักที่ไม่ขึ้นต้นด้วย 0) ไม่ถูกเก็บ
+  - ก่อนใช้กับชีตจริง ต้องเพิ่มหัวคอลัมน์ Invoices BC–BJ ตาม `lib/headers.js`
 
 ## ทดสอบในเครื่อง
 

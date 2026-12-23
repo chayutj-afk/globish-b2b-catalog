@@ -65,6 +65,7 @@ const exp = (month, hdr) => call(null, 'GET', '/api/invoice-requests?view=revenu
   [s, j] = await dbp('db_peak_history', { from: '2024-06-01', to: '2024-06-30' }); ok(s >= 400 && s < 500, 'before 2024-07-01 refused ' + s);
   [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-04-30' }); ok(s >= 400 && s < 500, 'more than 31 days refused ' + s);
   [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31', dryRun: true }); ok(s === 200 && j.history.read.inv === 12 && !(db().PeakHistory || []).length, 'dry run reads 12 INVs over 2 pages, writes nothing ' + JSON.stringify(j.history && j.history.read));
+  ok(j.history.peakCalls >= 3 + j.history.contactReads && /dry run/.test(j.history.quotaNote) && j.history.truncated === false, 'dry run tells the PEAK quota it used ' + JSON.stringify([j.history.peakCalls, j.history.quotaNote]));
   [s, j] = await dbp('db_peak_history', { from: '2025-03-01', to: '2025-03-31' });
   const h1 = (db().PeakHistory || []).find((h) => h.peakIvId === 'hX1');
   ok(s === 200 && j.history.added === 12 && h1 && h1.taxId === X && h1.taxIdFrom === 'contact' && h1.issueDate === '10/03/2025', 'pull: 12 rows, tax ID from the PEAK contact ' + JSON.stringify(j.history && [j.history.added, j.history.contactReads]));

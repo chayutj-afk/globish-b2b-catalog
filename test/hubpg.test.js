@@ -129,7 +129,7 @@ function stubbed({ pg = true, sheetValues = {}, layout = {}, ranges = {} } = {})
     if (m && (o.method || 'GET') === 'GET') return { values: sheetValues[m[1]] || [] };
     return {};
   };
-  const impl = require('../lib/hubpg')({ TABLES: hub.TABLES, col: (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }, cell: hub.cell, sheetDateTime: hub.sheetDateTime, pgMode: () => pg,
+  const impl = require('../lib/hubpg')({ TABLES: hub.TABLES, DB_ONLY: hub.DB_ONLY, col: (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }, cell: hub.cell, sheetDateTime: hub.sheetDateTime, pgMode: () => pg,
     sheet: { api, checkLayout: async (t) => layout[t] || '', layoutReport: async () => layout, readTable: async (t) => (sheetValues[t + ':rows'] || []) } });
   return { hub, impl, calls, done: () => { process.env.HUB_SHADOW = 'off'; delete process.env.HUB_SHEET_ID; delete process.env.GOOGLE_PRIVATE_KEY; } };
 }
@@ -231,6 +231,38 @@ test('pull: lookup ranges and DescTemplates from the sheet; a tab cleared by mis
   assert.match(String(out2['Products!A2:P']), /ไม่ได้ดึง/);
   assert.strictEqual((await s.impl.readRange('Products!A2:P')).length, 10);
   assert.strictEqual((await s.impl.pullConfig({ force: true }))['Products!A2:P'], 1);
+  s.done();
+});
+
+test('PeakHistory stays in the database: no copy, no resync, no import, no sheet read or write', async () => {
+  const { hub, impl, calls, done } = stubbed();
+  assert.ok(hub.DB_ONLY.has('PeakHistory'));
+  const row = { kind: 'INV', peakIvId: 'p1', ivNo: 'IV-1', taxId: '0105555555554', preVat: 100 };
+  await impl.appendRows('PeakHistory', [row]);
+  await impl.updateRow('PeakHistory', 2, { status: 'Voided' });
+  await impl.replaceTable('PeakHistory', [row, { ...row, peakIvId: 'p2' }]);
+  await impl.flush();
+  assert.strictEqual((await impl.readTable('PeakHistory')).length, 2);
+  await assert.rejects(impl.resyncTab('PeakHistory'), /ฐานข้อมูลเท่านั้น/);
+  assert.deepStrictEqual(calls, [], 'the sheet API was never called');
+  assert.deepStrictEqual(await impl.dirtyTabs(), [], 'and the tab is not queued for repair');
+  // A normal tab in the same run is still copied (the stub does see writes).
+  await impl.appendRows('Users', [{ email: 'a@globish.co.th' }]); await impl.flush();
+  assert.ok(calls.some((c) => /batchUpdate/.test(c.p)) && !JSON.stringify(calls).includes('PeakHistory'));
+  done();
+  // Import from the sheet (before cutover) skips it and leaves its database rows alone.
+  const s = stubbed({ pg: false });
+  const db = require('../lib/db');
+  await db.query(`INSERT INTO hub_rows (tab, row, data) VALUES ('PeakHistory', 2, '{"kind":"INV","peakIvId":"p1"}')`);
+  await s.impl.importAll({ force: true });
+  assert.ok(!s.calls.some((c) => /PeakHistory/.test(c.p)));
+  assert.strictEqual((await db.query(`SELECT 1 FROM hub_rows WHERE tab = 'PeakHistory'`)).rows.length, 1);
+  // On the plain sheet: reads are empty, writes are refused, the layout check does not ask for a tab.
+  assert.deepStrictEqual(await s.hub.readTable('PeakHistory'), []);
+  await assert.rejects(s.hub.appendRows('PeakHistory', [row]), /ฐานข้อมูลเท่านั้น/);
+  await assert.rejects(s.hub.updateRow('PeakHistory', 2, row), /ฐานข้อมูลเท่านั้น/);
+  await assert.rejects(s.hub.replaceTable('PeakHistory', [row]), /ฐานข้อมูลเท่านั้น/);
+  assert.ok(!('PeakHistory' in require('../lib/headers')));
   s.done();
 });
 

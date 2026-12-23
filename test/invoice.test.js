@@ -58,8 +58,13 @@ test('column-layout guard: live headers match, moved column is caught', () => {
   assert.match(hub.layoutProblem('Users', moved), /คอลัมน์ C/);
   assert.match(hub.layoutProblem('Users', live.slice(0, 10)), /คอลัมน์ K/, 'missing last column');
   assert.equal(hub.layoutProblem('Requests', require('../lib/headers').Requests.map((h) => h.replace('WHT %', 'WHT % (หัก ณ ที่จ่าย: 0 = ไม่หัก)'))), '');
+  // PeakHistory is kept in the database only: no tab, no header row to check.
   // DescTemplates is optional and read-only (the app never writes it), so it has no header guard.
-  for (const t of Object.keys(hub.TABLES).filter((x) => x !== 'DescTemplates')) assert.equal(require('../lib/headers')[t].length, hub.TABLES[t].length, t);
+  for (const t of Object.keys(hub.TABLES).filter((x) => x !== 'DescTemplates' && !hub.DB_ONLY.has(x))) assert.equal(require('../lib/headers')[t].length, hub.TABLES[t].length, t);
+  // The B2B deal type columns (BC–BJ) must be on the live tab before anything is written there.
+  const iv = require('../lib/headers').Invoices;
+  assert.equal(hub.layoutProblem('Invoices', iv), '');
+  assert.match(hub.layoutProblem('Invoices', iv.slice(0, 54)), /คอลัมน์ BC/, 'Invoices without BC–BJ is refused');
 });
 
 test('PEAK number/link checks catch wrong type and reuse', () => {
